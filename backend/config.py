@@ -22,7 +22,7 @@ MQTT_PASS = os.getenv("MQTT_PASS", "")
 # ── Voice (Sarvam bulbul:v3) ─────────────────────────────────────────────────
 # One young Indian woman's voice for every language, so Gramsaathi sounds like the same person.
 # Other female voices: ritu, neha, pooja, simran, kavya, ishita, shreya, roopa, tanya, shruti, suhani, kavitha, rupali
-TTS_VOICE = "priya"
+TTS_VOICE = "ritu"
 TTS_PACE  = 1.0          # 0.5-2.0; lower for elderly visitors
 
 # ── Audio ─────────────────────────────────────────────────────────────────────
@@ -47,3 +47,11 @@ TWILIO_FROM  = os.getenv("TWILIO_FROM", "")   # Twilio sandbox number
 
 # ── Returning-user key salt (hash of aadhaar_last4 + dob, never stored raw) ──
 USER_KEY_SALT = os.getenv("USER_KEY_SALT", "")
+
+# ── Phone agent: "Call me" button (routes/voice_agent.py). Same names as the Hackoverflow project. ──
+# The agent's tools are a separate app: mcp_server/ (deploy it on its own server).
+ELEVENLABS_API_KEY    = os.getenv("ELEVENLABS_API_KEY", "")
+AGENT_ID              = os.getenv("AGENT_ID") or os.getenv("ELEVENLABS_AGENT_ID", "")
+AGENT_PHONE_NUMBER_ID = os.getenv("AGENT_PHONE_NUMBER_ID") or os.getenv("ELEVENLABS_PHONE_NUMBER_ID", "")
+# If set, "Call me" always rings this number instead of asking for one (demo / Twilio trial: verified number).
+CALL_TO_NUMBER        = os.getenv("CALL_TO_NUMBER", "")

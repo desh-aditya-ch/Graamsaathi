@@ -47,6 +47,7 @@ from routes.documents import bp as documents_bp
 from routes.followup  import bp as followup_bp
 from routes.grievances import bp as grievances_bp
 from routes.apply     import bp as apply_bp
+from routes.voice_agent import bp as voice_agent_bp
 from routes.audio_ws  import init_socketio
 
 
@@ -65,6 +66,7 @@ def create_app():
     app.register_blueprint(followup_bp)
     app.register_blueprint(grievances_bp)
     app.register_blueprint(apply_bp)
+    app.register_blueprint(voice_agent_bp)
 
     @app.errorhandler(Exception)
     def json_error(e):
