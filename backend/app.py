@@ -48,6 +48,7 @@ from routes.followup  import bp as followup_bp
 from routes.grievances import bp as grievances_bp
 from routes.apply     import bp as apply_bp
 from routes.voice_agent import bp as voice_agent_bp
+from routes.auth      import bp as auth_bp
 from routes.audio_ws  import init_socketio
 
 
@@ -67,6 +68,17 @@ def create_app():
     app.register_blueprint(grievances_bp)
     app.register_blueprint(apply_bp)
     app.register_blueprint(voice_agent_bp)
+    app.register_blueprint(auth_bp)
+
+    from routes.sessions import warm_openings
+    warm_openings()   # voice the kiosk greetings once, so Start is instant
+    from services.translate import warm as warm_translations
+    warm_translations()   # scheme and office names in every language, for slips
+
+    # Panchayat admin from .env: created once if missing (password stored hashed, never in plain text).
+    if config.ADMIN_EMAIL and config.ADMIN_PASSWORD:
+        from services.auth import ensure_admin
+        print(f"[auth] admin {config.ADMIN_EMAIL}: {ensure_admin(config.ADMIN_EMAIL, config.ADMIN_PASSWORD)}", flush=True)
 
     @app.errorhandler(Exception)
     def json_error(e):

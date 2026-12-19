@@ -10,6 +10,7 @@ Guided application, after the questions are done:
   GET  /api/sessions/<id>/apply                                -> current application state
 The server holds the state (session.apply), so the kiosk only ever shows "the current document".
 """
+import re
 from datetime import datetime
 from flask import Blueprint, request, jsonify
 
@@ -81,10 +82,10 @@ def _finish(sid: str, app: dict, lang: str) -> dict:
     upd = {"doc_mismatches": mismatches}
     slip = session.get("slip")
     if slip:                               # keep the printed slip in step (same family code)
-        slip["fix_first"] = [f"{m['field']} differs between {apply_service.label(m['doc1'])} and "
-                             f"{apply_service.label(m['doc2'])} - correct before applying." for m in mismatches]
+        slip["fix_first"] = slip_generator.fix_lines(mismatches, "en-IN")
+        slip["fix_first_local"] = slip_generator.fix_lines(mismatches, slip.get("language", "en-IN"))
         slip["applying_for"] = scheme["name"]
-        slip["print_text"] = slip_generator._format_print(slip)
+        slip_generator.localize(slip)      # rebuilds print_text in the family's language
         upd["slip"] = slip
     sessions.update_one({"session_id": sid}, {"$set": upd})
     out["integrity"] = integrity.refresh(sid)
@@ -180,8 +181,11 @@ def scan(sid: str):
 
     fields, label = r["fields"], doc["label"]
     if request.form.get("auto") == "1" and not r["is_document"]:
-        # Auto-capture caught a face or an empty desk: say nothing and do not count it as a try.
-        return jsonify({**_public(app), "accepted": False, "reason": "nothing", "seen": r["seen"], "say": "", "audio_b64": None})
+        # The camera took a photo but no document could be made out (too blurry, too far, or a face).
+        # Ask again in their language, but do not count it as a try at the wrong card.
+        say = r["retry_say"] or f"I could not see the {label}. Please show it again, close to the camera and still."
+        return jsonify({**_public(app), "accepted": False, "reason": "nothing", "seen": r["seen"],
+                        "say": say, "audio_b64": _b64_audio(say, lang)})
     if not r["right_kind"]:
         return reject("wrong_document", r["retry_say"] or f"This looks like a {r['seen']}. Please show your {label}.",
                       r["seen"])
@@ -264,6 +268,40 @@ def skip(sid: str):
         return err
     app["docs"][app["current"]]["status"] = "missing"
     return jsonify({**_advance(sid, app, session.get("language", "en-IN")), "accepted": None})
+
+
+# Ways of saying "I don't have it" (or plain "no") in each kiosk language, as speech-to-text writes them.
+DONT_HAVE = re.compile(
+    r"don'?t have|do not have|not with me|i lost|haven'?t got|\bno\b|\bnope\b|skip|"
+    r"లేదు|లేవు|లేదండి|ledu|"                                   # Telugu
+    r"नहीं|नही|नहीँ|nahi|nahin|"                                  # Hindi
+    r"இல்லை|இல்ல|illai|"                                         # Tamil
+    r"ಇಲ್ಲ|illa|"                                                # Kannada
+    r"नाही|नाय|nahi",                                            # Marathi
+    re.IGNORECASE)
+
+
+@bp.post("/<sid>/apply/answer")
+def answer(sid: str):
+    """What the family said while a document is being asked for. "I don't have it", in any kiosk
+    language, skips to the next document (or the result). Anything else is ignored; the camera keeps watching."""
+    session, app, err = _current(sid)
+    if err:
+        return err
+    text = str((request.get_json(silent=True) or {}).get("text", "")).strip()
+    lang = session.get("language", "en-IN")
+    if not text:
+        return jsonify({**_public(app), "skipped": False, "say": "", "audio_b64": None})
+    dont = bool(DONT_HAVE.search(text))
+    if not dont:
+        try:
+            dont = apply_service.says_dont_have(text, app["docs"][app["current"]]["label"])
+        except Exception as e:
+            print(f"[apply] dont-have check failed: {e}", flush=True)
+    if not dont:
+        return jsonify({**_public(app), "skipped": False, "say": "", "audio_b64": None})
+    app["docs"][app["current"]]["status"] = "missing"
+    return jsonify({**_advance(sid, app, lang), "accepted": None, "skipped": True})
 
 
 @bp.get("/<sid>/apply")

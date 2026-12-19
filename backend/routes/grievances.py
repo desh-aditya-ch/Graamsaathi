@@ -3,6 +3,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify
 from models import grievances
 from services import grievance
+from services.auth import require_role
 
 bp = Blueprint("grievances", __name__, url_prefix="/api/grievances")
 
@@ -20,6 +21,7 @@ def create():
 
 
 @bp.get("/")
+@require_role()
 def list_all():
     q = {}
     if request.args.get("status"):
@@ -73,6 +75,7 @@ def decode():
 
 
 @bp.patch("/<ticket>")
+@require_role()
 def update(ticket: str):
     data = request.get_json(silent=True) or {}
     status = data.get("status")

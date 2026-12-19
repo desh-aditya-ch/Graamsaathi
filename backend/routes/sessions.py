@@ -7,6 +7,7 @@ from models import sessions, schemes as schemes_col
 from services import (claude_service, rules_engine, slip_generator, tts, stt, guardrails,
                       grievance, whatsapp, liveness, integrity, routing)
 from config import USER_KEY_SALT
+from services.auth import require_role
 
 bp = Blueprint("sessions", __name__, url_prefix="/api/sessions")
 
@@ -25,7 +26,7 @@ def _get_all_schemes() -> list:
     return list(schemes_col.find({}, {"_id": 0}))
 
 
-MAX_ANSWERS = 7  # hard cap on questions per family; most finish sooner because only deciding facts are asked
+MAX_ANSWERS = 8  # hard cap on questions per family (gender + 7); most finish sooner because only deciding facts are asked
 ASKABLE = set(claude_service.FACT_FIELDS)
 
 
@@ -39,6 +40,8 @@ def focus_fields(facts: dict) -> list:
     fields = sorted((f for f in count if f in ASKABLE), key=lambda f: -count[f])
     if "state" not in facts:
         fields = ["state"] + [f for f in fields if f != "state"]        # decides which state schemes are shown at all
+    if "gender" not in facts:
+        fields = ["gender"] + [f for f in fields if f != "gender"]      # asked first: decides anna/akka and women's schemes
     return fields
 
 
@@ -49,6 +52,33 @@ def answers_given(conv: list) -> int:
 def _b64_audio(text: str, lang: str):
     audio = tts.synthesize(text, lang) if text else None
     return base64.b64encode(audio).decode() if audio else None
+
+
+# First thing a new visitor hears: fixed per language, so "Start" needs no Claude call. Asks gender first.
+OPENINGS = {
+    "en-IN": "Hello! I am Gramsaathi. I will ask a few simple questions to find government help for your family. First, are you a man or a woman?",
+    "te-IN": "నమస్కారం! నేను గ్రామసాథిని. మీ కుటుంబానికి ప్రభుత్వ సహాయం దొరికేలా కొన్ని చిన్న ప్రశ్నలు అడుగుతాను. ముందుగా, మీరు మగవారా, ఆడవారా?",
+    "hi-IN": "नमस्ते! मैं ग्रामसाथी हूँ। आपके परिवार को सरकारी मदद दिलाने के लिए कुछ आसान सवाल पूछूँगी। पहले बताइए, आप आदमी हैं या औरत?",
+    "ta-IN": "வணக்கம்! நான் கிராமசாத்தி. உங்கள் குடும்பத்துக்கு அரசு உதவி கிடைக்க சில எளிய கேள்விகள் கேட்கிறேன். முதலில், நீங்கள் ஆணா, பெண்ணா?",
+    "kn-IN": "ನಮಸ್ಕಾರ! ನಾನು ಗ್ರಾಮಸಾಥಿ. ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಸರ್ಕಾರದ ಸಹಾಯ ಸಿಗಲು ಕೆಲವು ಸುಲಭ ಪ್ರಶ್ನೆಗಳನ್ನು ಕೇಳುತ್ತೇನೆ. ಮೊದಲು, ನೀವು ಗಂಡಸೇ, ಹೆಂಗಸೇ?",
+    "mr-IN": "नमस्कार! मी ग्रामसाथी. तुमच्या कुटुंबाला सरकारी मदत मिळावी म्हणून काही सोपे प्रश्न विचारते. आधी सांगा, तुम्ही पुरुष आहात की बाई?",
+}
+_opening_audio: dict = {}       # lang -> base64 WAV, made once
+
+
+def opening_audio(lang: str):
+    if lang not in _opening_audio:
+        a = _b64_audio(OPENINGS[lang], lang)
+        if a:
+            _opening_audio[lang] = a
+        return a
+    return _opening_audio[lang]
+
+
+def warm_openings():
+    """Voice every opening once in the background at startup, so the first Start is instant too."""
+    import threading
+    threading.Thread(target=lambda: [opening_audio(l) for l in OPENINGS], daemon=True).start()
 
 
 def user_key(aadhaar_last4: str, dob: str) -> str | None:
@@ -105,10 +135,13 @@ def _new_session(lang: str, facts: dict | None = None, key: str | None = None, p
         "user_key": key, "returning_from": prev["session_id"] if prev else None,
         "injection_attempts": 0, "fact_changes": {},
     })
-    result = claude_service.extract_and_respond([{"role": "user", "content": first_user}],
-                                                language=lang, known_facts=facts,
-                                                focus_fields=focus_fields(facts), questions_left=MAX_ANSWERS)
-    opening = result.get("next_question") or FALLBACK_REPEAT.get(lang, "Which state do you live in?")
+    if not prev and not facts and lang in OPENINGS:
+        opening = OPENINGS[lang]          # fixed: instant, and always asks gender first
+    else:
+        result = claude_service.extract_and_respond([{"role": "user", "content": first_user}],
+                                                    language=lang, known_facts=facts,
+                                                    focus_fields=focus_fields(facts), questions_left=MAX_ANSWERS)
+        opening = result.get("next_question") or FALLBACK_REPEAT.get(lang, "Which state do you live in?")
     sessions.update_one({"session_id": session_id}, {"$set": {"conversation": [
         {"role": "user", "content": first_user},
         {"role": "assistant", "content": opening},
@@ -122,8 +155,8 @@ def _new_session(lang: str, facts: dict | None = None, key: str | None = None, p
 def start_session():
     lang = (request.get_json(silent=True) or {}).get("language", "en-IN")
     session_id, opening = _new_session(lang)
-    return jsonify({"session_id": session_id, "question": opening,
-                    "audio_b64": _b64_audio(opening, lang)})
+    audio = opening_audio(lang) if opening == OPENINGS.get(lang) else _b64_audio(opening, lang)
+    return jsonify({"session_id": session_id, "question": opening, "audio_b64": audio})
 
 
 # ── Speech-to-text for the web kiosk (browser sends 16 kHz mono WAV) ──────────
@@ -145,22 +178,50 @@ def transcribe():
 
 # ── Resume (returning user) ───────────────────────────────────────────────────
 
+def _norm_code(code) -> str:
+    return "".join(c for c in str(code or "").upper() if c.isalnum())
+
+
+def visit_by_code(code: str) -> dict | None:
+    """The visit whose printed slip carries this family code."""
+    code = _norm_code(code)
+    if len(code) != 8:
+        return None
+    return sessions.find_one({"slip.family_code": code}, {"_id": 0}, sort=[("started_at", -1)])
+
+
+def _history(session_id: str) -> list:
+    """The earlier visit's questions and answers, without the hidden opening instruction."""
+    s = sessions.find_one({"session_id": session_id}, {"_id": 0, "conversation": 1}) or {}
+    return [{"role": m["role"], "content": m["content"]} for m in s.get("conversation", [])
+            if m.get("content") and not (m["role"] == "user" and str(m["content"]).startswith("("))]
+
+
 @bp.post("/resume")
 def resume_session():
+    """A family that came before continues where it stopped. Found either by the family code printed on its
+    slip, or by Aadhaar last 4 digits + date of birth (only a salted hash of those is stored)."""
     data = request.get_json(silent=True) or {}
     lang = data.get("language", "en-IN")
-    key = user_key(data.get("aadhaar_last4"), data.get("dob"))
-    if not key:
-        return jsonify({"error": "aadhaar_last4 (4 digits) and dob (DD/MM/YYYY) required"}), 400
-    prev = previous_visit(key)
-    if not prev:
-        return jsonify({"returning": False, "error": "no previous visit found"}), 404
+    if data.get("family_code"):
+        prev = visit_by_code(data["family_code"])
+        if not prev:
+            return jsonify({"returning": False, "error": "No visit found with this family code. Check the code on the slip."}), 404
+        key = prev.get("user_key")
+    else:
+        key = user_key(data.get("aadhaar_last4"), data.get("dob"))
+        if not key:
+            return jsonify({"error": "Give the family code, or Aadhaar last 4 digits and date of birth (DD/MM/YYYY)."}), 400
+        prev = previous_visit(key)
+        if not prev:
+            return jsonify({"returning": False, "error": "No earlier visit found for this Aadhaar and date of birth."}), 404
     facts = prev.get("facts", {})
     session_id, opening = _new_session(lang, facts=facts, key=key, prev=prev)
     return jsonify({
         "returning": True, "session_id": session_id, "question": opening,
         "audio_b64": _b64_audio(opening, lang),
         "prior_facts": facts,
+        "history": _history(prev["session_id"]),
         "last_visit": prev["started_at"].isoformat() if prev.get("started_at") else None,
         "previous_family_code": (prev.get("slip") or {}).get("family_code"),
     })
@@ -360,6 +421,7 @@ def get_session(session_id: str):
 
 
 @bp.get("/")
+@require_role()
 def list_sessions():
     limit = int(request.args.get("limit", 20))
     cursor = sessions.find({}, {"_id": 0, "conversation": 0, "user_key": 0}).sort("started_at", -1).limit(limit)

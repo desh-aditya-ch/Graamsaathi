@@ -2,6 +2,7 @@
 from flask import Blueprint, request, jsonify
 from datetime import datetime, timedelta
 from models import analytics, sessions
+from services.auth import require_role
 
 bp = Blueprint("dashboard", __name__, url_prefix="/api/dashboard")
 
@@ -52,6 +53,7 @@ def overview():
 
 
 @bp.get("/blocks")
+@require_role()
 def blocking_detail():
     """What documents/issues are blocking the most people (last 90 days)."""
     since = datetime.utcnow() - timedelta(days=90)
@@ -72,6 +74,7 @@ def blocking_detail():
 
 
 @bp.get("/languages")
+@require_role()
 def language_breakdown():
     since = datetime.utcnow() - timedelta(days=30)
     docs  = list(analytics.find({"ts": {"$gte": since}}, {"_id": 0, "language": 1}))
@@ -83,6 +86,7 @@ def language_breakdown():
 
 
 @bp.get("/flagged")
+@require_role()
 def flagged_sessions():
     """Sessions marked for human review by the integrity checks (no names, no raw IDs)."""
     limit = int(request.args.get("limit", 50))
@@ -103,6 +107,7 @@ def grievance_summary():
 
 
 @bp.get("/unclaimed")
+@require_role()
 def unclaimed():
     """Money owed but not yet reaching families: monthly benefit of 'likely eligible' schemes on finished slips,
     by district (state if unknown). ponytail: 'not yet claimed' = found at the kiosk; subtract confirmed payouts

@@ -4,6 +4,7 @@ from datetime import datetime
 from bson import ObjectId
 
 from models import schemes as schemes_col
+from services.auth import require_role
 
 bp = Blueprint("schemes", __name__, url_prefix="/api/schemes")
 
@@ -29,6 +30,7 @@ def get_scheme(scheme_id: str):
 
 
 @bp.post("/")
+@require_role()
 def create_scheme():
     data = request.get_json(force=True)
     if not data.get("id") or not data.get("conditions"):
@@ -42,6 +44,7 @@ def create_scheme():
 
 
 @bp.put("/<scheme_id>")
+@require_role()
 def update_scheme(scheme_id: str):
     data = request.get_json(force=True)
     data.pop("id", None)
@@ -52,6 +55,7 @@ def update_scheme(scheme_id: str):
 
 
 @bp.delete("/<scheme_id>")
+@require_role()
 def delete_scheme(scheme_id: str):
     result = schemes_col.delete_one({"id": scheme_id})
     if result.deleted_count == 0:
@@ -77,6 +81,7 @@ def offline_export():
 # ── Seed from JSON file ───────────────────────────────────────────────────────
 
 @bp.post("/seed")
+@require_role()
 def seed_schemes():
     """Load initial schemes from data/schemes.json + schemes_ap_telangana.json."""
     import json, os

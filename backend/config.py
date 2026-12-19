@@ -55,3 +55,7 @@ AGENT_ID              = os.getenv("AGENT_ID") or os.getenv("ELEVENLABS_AGENT_ID"
 AGENT_PHONE_NUMBER_ID = os.getenv("AGENT_PHONE_NUMBER_ID") or os.getenv("ELEVENLABS_PHONE_NUMBER_ID", "")
 # If set, "Call me" always rings this number instead of asking for one (demo / Twilio trial: verified number).
 CALL_TO_NUMBER        = os.getenv("CALL_TO_NUMBER", "")
+
+# Panchayat admin login. Only staff log in; villagers use the kiosk and phone without any account.
+ADMIN_EMAIL    = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")

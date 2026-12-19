@@ -22,6 +22,7 @@ import Counter from "@/components/Counter";
 import FoldSend from "@/components/FoldSend";
 import SwipeToast from "@/components/SwipeToast";
 import DecryptedText from "@/components/DecryptedText";
+import { SlipSheet, SlipPrintCopy } from "@/components/kiosk/slip-sheet";
 import {
   api, postJson, pretty, docReadiness, LANGUAGES, DOC_TYPES, DOC_LABELS,
   type ChatReply, type Facts, type Integrity, type Slip, type SchemeItem,
@@ -43,13 +44,14 @@ const MAX_REC_MS = 25_000;   // Sarvam STT REST accepts up to 30 s
 let earCtx: AudioContext | null = null;
 const unlockEar = () => { earCtx ??= new AudioContext(); if (earCtx.state === "suspended") earCtx.resume(); };
 if (typeof window !== "undefined") window.addEventListener("pointerdown", unlockEar, { capture: true });
-// Auto-capture on a 64x48 grey copy of the video. Something moving in front of the camera (two frames differing by
-// MOTION_DIFF) "arms" it; once armed, the picture held still (frames differ by less than STILL_DIFF for STILL_TICKS
-// samples) with some printed detail in the centre (DETAIL_MIN; blank wall ~0-0.3, a card ~9) is photographed.
-// After each photo it waits for movement again, so the same scene is never sent twice. Once per document, a scene
-// that stays still for FALLBACK_MS is photographed anyway (the card may already be in view). Auto photos that show
-// no document at all are ignored quietly by the backend, so faces and walls never make the kiosk talk.
-const MOTION_DIFF = 8, STILL_DIFF = 3.5, STILL_TICKS = 5, TICK_MS = 200, FALLBACK_MS = 8_000, DETAIL_MIN = 2.5;
+// Auto-capture. The kiosk watches a tiny grey copy of the video (64x48, 5 times a second). When the centre of the
+// picture shows printed detail (DETAIL_MIN; a blank wall is ~0-0.3, a card ~9) and has stayed still for STILL_TICKS
+// samples (frames differ by less than STILL_DIFF, which allows for a hand that shakes a little), the photo is taken
+// and read: about 1 second of holding, then 2-4 seconds of reading. A blurry shot is retried quietly while the card is
+// still held up. After "wrong card" or "no card", the next shot waits for the picture to change (MOTION_DIFF), so the
+// same frame is not sent again and again.
+// When a card is not recognised, Gramsaathi asks to see it again; auto photos pause RETRY_PAUSE_MS while that is said.
+const MOTION_DIFF = 10, STILL_DIFF = 6, STILL_TICKS = 5, TICK_MS = 200, DETAIL_MIN = 2.5, RETRY_PAUSE_MS = 3_000;
 const SILENCE_MS = 1_600;    // pause after speech that counts as "finished answering"; lower = snappier, higher = fewer cut-offs
 const NO_SPEECH_MS = 15_000; // nobody spoke: close the mic quietly
 
@@ -101,7 +103,7 @@ export function Kiosk() {
   const [qr, setQr] = useState<{ png: string; link: string; sent: boolean } | null>(null);
   const [phone, setPhone] = useState("");
   const [resumeOpen, setResumeOpen] = useState(false);
-  const [resume, setResume] = useState({ last4: "", dob: "" });
+  const [resume, setResume] = useState({ by: "code" as "code" | "aadhaar", code: "", last4: "", dob: "" });
   const [toast, setToast] = useState<Toast | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [spoken, setSpoken] = useState<string | null>(null);
@@ -120,8 +122,8 @@ export function Kiosk() {
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const lastAudio = useRef<string | null>(null);
-  const armed = useRef(false);
-  const fallbackUsed = useRef(false);
+  const needChange = useRef(false);
+  const retryAfter = useRef(0);       // no auto photo before this time (while "please show it again" is being said)   // after a "wrong card" / "no card" auto shot, wait for the picture to change
 
   const say = (who: Msg["who"], text: string) => setMsgs((m) => [...m, { who, text }]);
   const notify = (title: string, description?: string, tone: Toast["tone"] = "info") =>
@@ -144,10 +146,10 @@ export function Kiosk() {
   const repeat = () => { stopListening(false); stopAudio(); if (lastAudio.current) play(lastAudio.current); };
 
   // ── session ─────────────────────────────────────────────────────────────
-  const begin = (d: { session_id: string; question: string; audio_b64?: string | null; prior_facts?: Facts }, note?: string) => {
-    setSid(d.session_id); setMsgs([]); setFacts(d.prior_facts ?? {}); setDocs({}); setLive(null);
+  const begin = (d: { session_id: string; question: string; audio_b64?: string | null; prior_facts?: Facts }, note?: string, history: Msg[] = []) => {
+    setSid(d.session_id); setMsgs(history); setFacts(d.prior_facts ?? {}); setDocs({}); setLive(null);
     setSlip(null); setReports(null); setSpoken(null); setQr(null); setInteg({ status: "clean", flags: [] });
-    setOffer(null); setApp(null); setApStage("choose"); armed.current = false;
+    setOffer(null); setApp(null); setApStage("choose"); needChange.current = false;
     if (note) say("sys", note);
     setView("talk");
     speak(d.question, d.audio_b64);
@@ -160,10 +162,17 @@ export function Kiosk() {
   });
 
   const doResume = () => run("Looking up the previous visit", async () => {
-    const d = await api<{ session_id: string; question: string; audio_b64?: string; prior_facts: Facts; last_visit?: string }>(
-      "/api/sessions/resume", postJson({ aadhaar_last4: resume.last4.trim(), dob: resume.dob.trim(), language: lang }));
+    const body = resume.by === "code"
+      ? { family_code: resume.code.trim(), language: lang }
+      : { aadhaar_last4: resume.last4.trim(), dob: resume.dob.trim(), language: lang };
+    const d = await api<{ session_id: string; question: string; audio_b64?: string; prior_facts: Facts; last_visit?: string;
+      previous_family_code?: string; history?: { role: "user" | "assistant"; content: string }[] }>("/api/sessions/resume", postJson(body));
     setResumeOpen(false);
-    begin(d, `Welcome back. Last visit ${d.last_visit?.slice(0, 10) ?? ""}, earlier answers restored.`);
+    // The earlier visit's questions and answers stay on screen above today's, under a divider.
+    const old: Msg[] = (d.history ?? []).map((m) => ({ who: m.role === "user" ? "user" : "gramsaathi", text: m.content }));
+    const visit = `${d.last_visit?.slice(0, 10).split("-").reverse().join("/") ?? "earlier"}${d.previous_family_code ? `, code ${d.previous_family_code}` : ""}`;
+    begin(d, `Welcome back. Above: the visit of ${visit}. Earlier answers restored.`,
+      old.length ? [{ who: "sys", text: `Previous visit (${visit})` }, ...old] : []);
     notify("Returning family", `${Object.keys(d.prior_facts).length} answers restored`, "good");
   });
 
@@ -211,17 +220,19 @@ export function Kiosk() {
     step("Finding that scheme and its documents");
     const d = await api<ApplyStep>(`/api/sessions/${sid}/apply/start`, postJson(body));
     if (d.matched === false) { setPhase("idle"); speak(d.say, d.audio_b64); return; }
-    fallbackUsed.current = false;
     applyStep(d);
   };
   const chooseScheme = (id: string) => { stopListening(false); stopAudio(); run("Opening the application", (step) => startApply({ scheme_id: id }, step)); };
   const captureDoc = (blob: Blob, auto = false) => run(`Reading the ${app?.docs[app.current ?? 0]?.label ?? "document"}`, async (step) => {
     if (!auto) stopAudio();
+    stopListening(false);
     setScanning(true);
     try {
       const fd = new FormData(); fd.append("image", blob, "doc.jpg"); if (auto) fd.append("auto", "1");
       const d = await api<ApplyStep>(`/api/sessions/${sid}/apply/scan`, { method: "POST", body: fd });
-      if (d.reason === "nothing") { step("No document in view yet"); setPhase("idle"); return; }   // auto shot of a face / wall
+      needChange.current = auto && (d.reason === "nothing" || d.reason === "wrong_document" || d.reason === "not_owner");
+      // Not recognised: Gramsaathi asks to show it again. No new photo until that request has been said.
+      if (d.accepted === false) retryAfter.current = performance.now() + RETRY_PAUSE_MS;
       step(d.accepted ? "Read. Moving to the next document" : "That was not the right card");
       if (d.accepted && d.extracted) {
         const doc = app?.docs[app.current ?? 0];
@@ -230,7 +241,8 @@ export function Kiosk() {
         if (d.warning) { say("warn", d.warning); notify("Check before applying", d.warning, "warn"); }
         else if (d.returning_user?.returning) notify("Returning family", "Earlier answers restored from the last visit.", "good");
       } else if (d.accepted === false) {
-        const title = d.reason === "not_owner" ? "Not in the visitor's name" : d.reason === "unreadable" ? "Could not read it" : "Wrong document";
+        const title = d.reason === "not_owner" ? "Not in the visitor's name" : d.reason === "unreadable" ? "Could not read it"
+          : d.reason === "nothing" ? "Document not recognised" : "Wrong document";
         say("warn", `${title}: ${d.seen ?? ""}`);
         notify(title, d.seen ? `Camera saw: ${d.seen}` : undefined, "warn");
       }
@@ -238,14 +250,24 @@ export function Kiosk() {
     } finally { setScanning(false); }
   });
   const skipDoc = () => run("Marking it as not with them", async () => {
-    stopAudio(); fallbackUsed.current = false;
+    stopAudio(); stopListening(false);
     applyStep(await api<ApplyStep>(`/api/sessions/${sid}/apply/skip`, postJson({})));
   });
-  const shootNow = async () => { if (await cameraOn()) captureDoc(await grab(1600, 0.9)); };
+  // Spoken while a document is asked for: "I don't have it" in their language skips it; anything else is ignored.
+  const docAnswer = async (text: string, step: (s: string) => void) => {
+    say("user", text);
+    step("Understanding the answer");
+    const d = await api<ApplyStep & { skipped?: boolean }>(`/api/sessions/${sid}/apply/answer`, postJson({ text }));
+    if (d.skipped) { say("sys", "Not with them. Moving on."); applyStep(d); return; }
+    setPhase("idle"); armListen();
+  };
+  const shootNow = async () => { if (await cameraOn()) captureDoc(await grab(1280, 0.85)); };
 
   // Where a spoken or typed answer goes. The mic closes whenever the screen changes, so the one captured at start is right.
-  const onAnswer = (text: string, step: (s: string) => void) => view === "apply" ? startApply({ text }, step) : send(text, step);
-  const canListen = !!sid && ((view === "talk" && !slip) || (view === "apply" && apStage === "choose" && !!offer?.schemes.length));
+  const onAnswer = (text: string, step: (s: string) => void) =>
+    view !== "apply" ? send(text, step) : apStage === "scan" ? docAnswer(text, step) : startApply({ text }, step);
+  const canListen = !!sid && ((view === "talk" && !slip) || (view === "apply" && apStage === "choose" && !!offer?.schemes.length)
+    || (view === "apply" && apStage === "scan" && app?.current != null));
   const sendText = (text: string) => { stopListening(false); if (text.trim() && canListen && !busy) run("Reading the answer", (step) => onAnswer(text.trim(), step)); };
 
   // ── microphone: hands-free turn taking ──────────────────────────────────
@@ -401,11 +423,12 @@ export function Kiosk() {
   }, [listenTick, busy, view, handsFree, apStage]);
   useEffect(() => { if (!canListen) ear.current?.stop(false); }, [canListen]);
 
-  // Auto-capture: watch a tiny grey copy of the video; when something is brought into view and held still, take the photo.
+  // Auto-capture (see the constants at the top): a card held still in view is photographed and read by itself.
+  // It keeps watching while Gramsaathi speaks, so the family can hold the card up straight away.
   const curDoc = app?.current ?? null;
-  useEffect(() => { armed.current = false; fallbackUsed.current = false; }, [curDoc]);
+  useEffect(() => { needChange.current = false; }, [curDoc]);
   useEffect(() => {
-    if (view !== "apply" || apStage !== "scan" || curDoc === null || !autoShot || !camOn || busy || phase === "speaking") return;
+    if (view !== "apply" || apStage !== "scan" || curDoc === null || !autoShot || !camOn || busy) return;
     const c = document.createElement("canvas"); c.width = 64; c.height = 48;
     const g = c.getContext("2d", { willReadFrequently: true })!;
     const sample = () => {
@@ -420,26 +443,23 @@ export function Kiosk() {
       for (let y = 8; y < 40; y++) for (let x = 10; x < 54; x++) { const i = y * 64 + x; s += Math.abs(a[i] - a[i + 1]) + Math.abs(a[i] - a[i + 64]); n += 2; }
       return s / n;
     };
-    let prev: Float32Array | null = null, still = 0, t0 = -1;
+    let prev: Float32Array | null = null, still = 0;
     const id = window.setInterval(() => {
       const f = sample(); if (!f) return;
-      if (!prev) { prev = f; t0 = performance.now(); return; }
+      if (!prev) { prev = f; return; }
       const move = diff(f, prev); prev = f;
-      if (move > MOTION_DIFF) armed.current = true;
+      if (move > MOTION_DIFF) needChange.current = false;
       still = move < STILL_DIFF ? still + 1 : 0;
-      const fallback = !armed.current && !fallbackUsed.current && performance.now() - t0 > FALLBACK_MS;
-      const ready = (armed.current || fallback) && detail(f) >= DETAIL_MIN;
-      setHold(armed.current && ready ? Math.min(1, still / STILL_TICKS) : 0);
+      const ready = !needChange.current && performance.now() > retryAfter.current && detail(f) >= DETAIL_MIN;
+      setHold(ready ? Math.min(1, still / STILL_TICKS) : 0);
       if (ready && still >= STILL_TICKS) {
-        window.clearInterval(id);
-        if (fallback) fallbackUsed.current = true;
-        armed.current = false; setHold(0);
-        grab(1600, 0.9).then((b) => captureDoc(b, true));
+        window.clearInterval(id); setHold(0);
+        grab(1280, 0.85).then((b) => captureDoc(b, true));
       }
     }, TICK_MS);
     return () => { window.clearInterval(id); setHold(0); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, apStage, curDoc, autoShot, camOn, busy, phase]);
+  }, [view, apStage, curDoc, autoShot, camOn, busy]);
   const locked = !sid || busy || !!slip;
   const micLocked = !canListen || busy;
 
@@ -762,12 +782,12 @@ export function Kiosk() {
                         )}
                         {camOn && autoShot && hold === 0 && !scanning && !busy && (
                           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/40 px-4 py-2 text-sm text-white/90">
-                            Hold the card inside the box. It is read by itself.
+                            Hold the card inside the box for a moment. It is read by itself. No card? Say so.
                           </div>
                         )}
                         {hold > 0 && !scanning && (
                           <div className="absolute inset-x-0 bottom-0 bg-black/55 px-4 py-2 text-sm text-white">
-                            Hold still
+                            Hold still, reading in a moment
                             <div className="mt-1 h-1 rounded-full bg-white/25"><div className="h-1 rounded-full transition-[width] duration-200" style={{ width: `${hold * 100}%`, background: accent }} /></div>
                           </div>
                         )}
@@ -775,7 +795,7 @@ export function Kiosk() {
                       </div>
                     </ElectricBorder>
                     <div className="mt-4 flex flex-wrap items-center gap-3 px-1">
-                      <Button size="lg" className="rounded-full" onClick={shootNow} disabled={busy || !cur}><Icon icon={ScanIcon} /> Scan now</Button>
+                      <Button size="lg" variant="outline" className="rounded-full" onClick={shootNow} disabled={busy || !cur}><Icon icon={ScanIcon} /> Take photo now</Button>
                       <Button size="lg" variant="outline" className="rounded-full" onClick={() => fileRef.current?.click()} disabled={busy || !cur}><Icon icon={FileUploadIcon} /> Upload photo</Button>
                       <button type="button" role="switch" aria-checked={autoShot} onClick={() => setAutoShot((a) => !a)}
                         className="ml-auto flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
@@ -956,7 +976,7 @@ export function Kiosk() {
                   stub={<div className="flex h-full flex-col items-center justify-center gap-1 text-center" style={{ color: ACCENT_INK }}><span className="text-xs opacity-80">Family code</span><span className="font-mono text-base font-bold">{slip.family_code}</span></div>}>
                   <div className="flex h-full flex-col justify-center gap-1.5 px-6 py-5 text-left">
                     <p className="text-xs font-medium opacity-60">Schemes that may apply</p>
-                    {slip.schemes_likely.slice(0, 4).map((s) => <p key={s.name} className="truncate text-sm font-semibold">{s.name}</p>)}
+                    {slip.schemes_likely.slice(0, 4).map((s) => <p key={s.name} className="truncate text-sm font-semibold">{s.name_local ?? s.name}</p>)}
                     {slip.schemes_likely.length > 4 && <p className="text-xs opacity-70">and {slip.schemes_likely.length - 4} more on the printed slip</p>}
                   </div>
                 </TearTicket>
@@ -1030,18 +1050,43 @@ export function Kiosk() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Returning family</DialogTitle>
-            <DialogDescription>Only a salted hash of these is stored, never the Aadhaar number.</DialogDescription>
+            <DialogDescription>Find the last visit with the code on the family&apos;s slip, or with Aadhaar and date of birth.</DialogDescription>
           </DialogHeader>
+          <div role="radiogroup" aria-label="Find the family by" className="grid grid-cols-2 gap-1 rounded-full bg-muted p-1">
+            {([["code", "Family code"], ["aadhaar", "Aadhaar + date of birth"]] as const).map(([by, label]) => (
+              <button key={by} type="button" role="radio" aria-checked={resume.by === by} onClick={() => setResume({ ...resume, by })}
+                className={cn("rounded-full px-3 py-2 text-sm font-medium transition-colors",
+                  resume.by === by ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                {label}
+              </button>
+            ))}
+          </div>
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); doResume(); }}>
-            <div className="grid gap-2">
-              <label htmlFor="last4" className="text-sm font-medium">Aadhaar, last 4 digits</label>
-              <Input id="last4" inputMode="numeric" maxLength={4} value={resume.last4} onChange={(e) => setResume({ ...resume, last4: e.target.value })} />
-            </div>
-            <div className="grid gap-2">
-              <label htmlFor="dob" className="text-sm font-medium">Date of birth</label>
-              <Input id="dob" placeholder="DD/MM/YYYY" value={resume.dob} onChange={(e) => setResume({ ...resume, dob: e.target.value })} />
-            </div>
-            <Button type="submit" size="lg" className="rounded-full" disabled={busy}>Find previous visit</Button>
+            {resume.by === "code" ? (
+              <div className="grid gap-2">
+                <label htmlFor="fcode" className="text-sm font-medium">Family code</label>
+                <Input id="fcode" autoFocus autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={10} placeholder="MB34F4X5"
+                  className="font-mono text-lg uppercase tracking-widest"
+                  value={resume.code} onChange={(e) => setResume({ ...resume, code: e.target.value.toUpperCase() })} />
+                <p className="text-xs text-muted-foreground">Printed at the top of the slip, next to &ldquo;Code&rdquo;.</p>
+              </div>
+            ) : (
+              <>
+                <div className="grid gap-2">
+                  <label htmlFor="last4" className="text-sm font-medium">Aadhaar, last 4 digits</label>
+                  <Input id="last4" autoFocus inputMode="numeric" maxLength={4} value={resume.last4} onChange={(e) => setResume({ ...resume, last4: e.target.value.replace(/\D/g, "") })} />
+                </div>
+                <div className="grid gap-2">
+                  <label htmlFor="dob" className="text-sm font-medium">Date of birth</label>
+                  <Input id="dob" placeholder="DD/MM/YYYY" value={resume.dob} onChange={(e) => setResume({ ...resume, dob: e.target.value })} />
+                </div>
+                <p className="text-xs text-muted-foreground">Only a salted hash of these is stored, never the Aadhaar number.</p>
+              </>
+            )}
+            <Button type="submit" size="lg" className="rounded-full"
+              disabled={busy || (resume.by === "code" ? resume.code.replace(/[^A-Z0-9]/g, "").length !== 8 : resume.last4.length !== 4 || !resume.dob.trim())}>
+              Find previous visit
+            </Button>
           </form>
         </DialogContent>
       </Dialog>
@@ -1087,9 +1132,12 @@ export function Kiosk() {
       </Dialog>
 
       <Dialog open={printOpen} onOpenChange={setPrintOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           <DialogHeader><DialogTitle>Printable slip, {slip?.family_code}</DialogTitle></DialogHeader>
-          <pre className="print-slip whitespace-pre-wrap rounded-2xl p-5 font-mono text-[13px] leading-snug" style={{ background: PAPER, color: ACCENT_INK }}>{slip?.print_text}</pre>
+          {slip?.labels
+            ? <div className="overflow-hidden rounded-2xl border border-border"><SlipSheet slip={slip} /></div>
+            : <pre className="print-slip whitespace-pre-wrap rounded-2xl p-5 font-mono text-[13px] leading-snug" style={{ background: PAPER, color: ACCENT_INK }}>{slip?.print_text}</pre>}
+          {printOpen && slip?.labels && <SlipPrintCopy slip={slip} />}
           <Button size="lg" className="rounded-full" onClick={() => window.print()}><Icon icon={PrinterIcon} /> Print</Button>
         </DialogContent>
       </Dialog>

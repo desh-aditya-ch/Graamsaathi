@@ -8,6 +8,7 @@ import hashlib, os, base64
 
 from models import followups, sessions
 from config import REMINDER_DAYS, PHONE_RETENTION_DAYS
+from services.auth import require_role
 
 bp = Blueprint("followup", __name__, url_prefix="/api/followup")
 
@@ -73,6 +74,7 @@ def register():
 
 
 @bp.get("/due")
+@require_role()
 def due_reminders():
     """Returns reminders due today (for the telephony service to call)."""
     now = datetime.utcnow()
@@ -87,6 +89,7 @@ def due_reminders():
 
 
 @bp.post("/mark")
+@require_role()
 def mark_reminded():
     """Mark a followup as reminded and record outcome (pressed 1=yes/2=no)."""
     data       = request.get_json(force=True)

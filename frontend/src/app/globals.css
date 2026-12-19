@@ -108,4 +108,11 @@
   body * { visibility: hidden; }
   .print-slip, .print-slip * { visibility: visible; }
   .print-slip { position: absolute; inset: 0; color: #000; background: #fff; }
+  /* Kiosk slip: only the print copy under <body> is printed, in normal flow, so a long slip goes onto more pages. */
+  body:has(> .print-root) > *:not(.print-root) { display: none !important; }
+  .print-root, .print-root * { visibility: visible; }
+  .print-root .slip-sheet { max-width: none; padding: 0; }
+  .slip-avoid, tr { break-inside: avoid; }
+  @page { size: A4; margin: 12mm; }
 }
+@media screen { .print-root { display: none; } }

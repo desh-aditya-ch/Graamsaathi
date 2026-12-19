@@ -161,6 +161,14 @@ Return ONLY JSON:
     }
 
 
+
+def says_dont_have(text: str, doc_label: str) -> bool:
+    """Did the visitor say they do not have the document? (Used when no simple word like "no" matched.)"""
+    resp = _client.messages.create(model=MODEL, max_tokens=10, messages=[{"role": "user", "content":
+        f'A welfare kiosk asked a villager to show their {doc_label}. They said (any Indian language): "{text}"\n'
+        "Do they mean they do not have it, lost it, or want to skip it? Answer only yes or no."}])
+    return resp.content[0].text.strip().lower().startswith("yes")
+
 def explain_outcome(scheme: dict, scanned: dict, missing: list, mismatches: list, language: str) -> dict:
     """Spoken guidance: how to fix each mismatch first, or how and where to apply."""
     lang_name = LANG_NAMES.get(language, "English")

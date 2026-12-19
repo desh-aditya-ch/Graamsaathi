@@ -7,13 +7,27 @@ export type Slip = {
   family_code: string;
   print_text: string;
   monthly_benefit_total?: number;
-  schemes_likely: { name: string; apply_at: string }[];
-  schemes_check: { name: string; reason: string; apply_at: string; missing?: string[] }[];
+  schemes_likely: { name: string; apply_at: string; name_local?: string; apply_at_local?: string; monthly?: number }[];
+  schemes_check: { name: string; reason: string; apply_at: string; missing?: string[]; name_local?: string; apply_at_local?: string }[];
   carry_these?: string[];
   fix_first?: string[];
   go_to_offices?: string[];
   integrity_status?: string;
+  // Family-language copies and headings for the printed slip (slips made before this change don't have them).
+  generated_at?: string;
+  language?: string;
+  carry_these_local?: string[];
+  fix_first_local?: string[];
+  applying_for?: string;
+  applying_for_local?: string;
+  labels?: SlipLabels & SlipLabelsExtra;
 };
+
+export type SlipLabels = Record<
+  "title" | "subtitle" | "code" | "date" | "may_apply" | "check" | "carry" | "fix" | "go" | "total" | "applying" |
+  "col_no" | "col_scheme" | "col_where" | "col_amount" | "tick" | "reminder" | "reminder2", string>;
+// keep_code ("keep this slip, tell this code next time") is missing on slips made before it was added.
+export type SlipLabelsExtra = { keep_code?: string };
 
 export type ChatReply = {
   reply: string;
@@ -51,7 +65,7 @@ export type ApplyStep = Partial<ApplyState> & {
   say: string; audio_b64?: string | null;
   matched?: boolean;                      // /apply/start
   accepted?: boolean | null; seen?: string; tries?: number;   // /apply/scan, /apply/skip
-  reason?: "wrong_document" | "unreadable" | "not_owner" | "nothing";  // why a scan was refused ("nothing": auto shot, no document)
+  reason?: "wrong_document" | "unreadable" | "not_owner" | "nothing";  // why a scan was refused ("nothing": auto shot with no document made out)
   warning?: string | null;                                    // accepted, but something to fix before applying
   extracted?: { name?: string; dob?: string };
   returning_user?: { returning?: boolean; filled_from_aadhaar?: Facts } | null;
