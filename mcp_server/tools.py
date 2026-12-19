@@ -1,12 +1,13 @@
-"""The four tools the ElevenLabs agent can call. They return plain facts; the agent does the talking.
+"""The five tools the ElevenLabs agent can call. They return plain facts; the agent does the talking.
 Eligibility is decided by rules_engine (the same rules as the kiosk), never by the LLM."""
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import complaints
 import routing
 import rules_engine
-from db import schemes as schemes_col
+from config import REMINDER_DELAY_SECONDS
+from db import call_refs, reminders, schemes as schemes_col
 
 LANGS = ["en-IN", "hi-IN", "te-IN", "ta-IN", "kn-IN", "mr-IN"]
 
@@ -73,6 +74,17 @@ TOOLS = [
             "description": {"type": "string", "description": "The caller's problem in their own words"},
             "state": {"type": "string", "description": "Caller's state, if known"},
             "language": {"type": "string", "enum": LANGS, "description": "Language the caller is speaking"}}},
+    },
+    {
+        "name": "schedule_reminder",
+        "description": ("Book a reminder phone call to the caller, to remind them to apply for the schemes you told them "
+                        "about. Only after you have given them their schemes, asked 'Shall I call you later to remind "
+                        "you to apply?' and they said yes. Never ask for their phone number: pass call_ref."),
+        "inputSchema": {"type": "object", "required": ["call_ref", "schemes"], "properties": {
+            "call_ref": {"type": "string", "description": "The {{call_ref}} value of this call"},
+            "schemes": {"type": "array", "items": {"type": "string"}, "maxItems": 4,
+                        "description": "Scheme ids or names from find_schemes that they should apply for"},
+            "language": {"type": "string", "enum": LANGS, "description": "Language the caller is speaking now"}}},
     },
 ]
 
@@ -148,5 +160,34 @@ def file_complaint(args: dict) -> dict:
     return _ticket_view(complaints.find(g["ticket"]))
 
 
+def _find_scheme(q) -> dict | None:
+    q = _norm(q)
+    every = _all_schemes()
+    return next((s for s in every if _norm(s["id"]) == q), None) or next(
+        (s for s in every if any(n and (q in n or n in q) for n in (_norm(s.get(k)) for k in ("name", "name_hi", "name_te")))), None)
+
+
+def schedule_reminder(args: dict) -> dict:
+    ref = call_refs.find_one({"ref": str(args.get("call_ref", "")).strip()})
+    if not ref:
+        return {"scheduled": False, "say": "Could not book the reminder from this call. Suggest they visit the kiosk."}
+    picked = []
+    for q in (args.get("schemes") or [])[:4]:
+        s = _find_scheme(q)
+        if s and s["id"] not in {p["id"] for p in picked}:
+            picked.append({"id": s["id"], "name": s["name"], "apply_at": s.get("apply_at"),
+                           "documents": [doc_label(d) for d in s.get("documents", [])]})
+    if not picked:
+        return {"scheduled": False, "say": "Those schemes were not found. Call find_schemes, then try again with their ids."}
+    lang = args.get("language") if args.get("language") in LANGS else ref.get("language", "en-IN")
+    now = datetime.utcnow()
+    reminders.insert_one({"phone": ref["phone"], "language": lang, "name": ref.get("name", ""), "schemes": picked,
+                          "source": "phone", "call_ref": ref["ref"], "status": "pending", "tries": 0,
+                          "created_at": now, "due_at": now + timedelta(seconds=REMINDER_DELAY_SECONDS)})
+    return {"scheduled": True, "schemes": [p["name"] for p in picked],
+            "say": "Tell them Gramsaathi will call to remind them to apply. Do not say the exact time."}
+
+
 HANDLERS = {"find_schemes": find_schemes, "scheme_details": scheme_details,
-            "track_complaint": track_complaint, "file_complaint": file_complaint}
+            "track_complaint": track_complaint, "file_complaint": file_complaint,
+            "schedule_reminder": schedule_reminder}

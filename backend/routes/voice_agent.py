@@ -6,12 +6,16 @@
 The agent's tools (schemes, documents, complaints) are served by the separate MCP app in mcp_server/.
 Settings (backend/.env): ELEVENLABS_API_KEY, AGENT_ID, AGENT_PHONE_NUMBER_ID.
 """
-import re, threading, time
+import re, secrets, threading, time
+from datetime import datetime
 
 import requests
 from flask import Blueprint, jsonify, request
 
 import config
+from models import db
+
+call_refs = db["call_refs"]    # call_ref -> phone, so the agent never handles numbers
 
 bp = Blueprint("voice_agent", __name__)
 
@@ -91,12 +95,33 @@ def call_me():
         _last_call[phone] = now
         _recent.append(now)
 
-    variables = {"user_name": name, "preferred_language": LANGS[lang], "language_code": lang, "greeting": greeting}
-    # Best first: language + first message overridden. If the agent does not allow an override (Security tab),
-    # ElevenLabs refuses before dialling, so fall back step by step; the call is never placed twice.
-    attempts = [{"agent": {"language": EL_LANG[lang], "first_message": greeting}},
-                {"agent": {"language": EL_LANG[lang]}},
-                None]
+    ok, result = place_call(phone, lang, name, greeting, call_type="new")
+    if not ok:
+        return jsonify({"error": "Could not start the call. Please try again."}), 502
+    return jsonify({"ok": True, "conversation_id": result})
+
+
+def new_call_ref(phone: str, lang: str, name: str) -> str:
+    """A short id the agent passes back to book a reminder (MCP tool schedule_reminder). The agent never sees
+    the phone number: the reminder looks it up here."""
+    ref = secrets.token_urlsafe(6)
+    call_refs.insert_one({"ref": ref, "phone": phone, "language": lang, "name": name, "created_at": datetime.utcnow()})
+    return ref
+
+
+def place_call(phone: str, lang: str, name: str, greeting: str, call_type: str = "new",
+               reminder_schemes: str = "none") -> tuple[bool, str]:
+    """Ring `phone` with the Gramsaathi agent, speaking `lang` from the first word. Used by "Call me" and by the
+    reminder scheduler (services/reminders.py). Returns (ok, conversation_id or error text)."""
+    lang = lang if lang in LANGS else "en-IN"
+    variables = {"user_name": name or "friend", "preferred_language": LANGS[lang], "language_code": lang,
+                 "greeting": greeting, "call_type": call_type, "reminder_schemes": reminder_schemes,
+                 "call_ref": new_call_ref(phone, lang, name or "friend")}
+    # Only the language is overridden. The greeting reaches the caller through the agent's first message
+    # "{{greeting}}". A first_message override is not used: when the live agent does not allow it, ElevenLabs
+    # still dials and then hangs up silently ("Override for field 'first_message' is not allowed by config").
+    # If even the language override is refused before dialling, retry once without it.
+    attempts = [{"agent": {"language": EL_LANG[lang]}}, None]
     masked = phone[:3] + "XXXXXX" + phone[-4:]
     for override in attempts:
         client_data = {"dynamic_variables": variables}
@@ -115,13 +140,13 @@ def call_me():
             out = r.json() if r.content else {}
         except (requests.RequestException, ValueError) as e:
             print(f"[call] ElevenLabs unreachable: {e}", flush=True)
-            return jsonify({"error": "Could not start the call. Please try again."}), 502
+            return False, "ElevenLabs unreachable"
         refused = (not r.ok or out.get("success") is False) and "override" in str(out).lower() and not out.get("conversation_id")
         if not refused:
             break
         print(f"[call] override {override} not allowed by the agent; trying without it: {str(out)[:200]}", flush=True)
     if not r.ok or out.get("success") is False:
-        print(f"[call] {masked} failed {r.status_code}: {str(out)[:300]}", flush=True)
-        return jsonify({"error": "Could not start the call. Please try again."}), 502
-    print(f"[call] {masked} started {out.get('conversation_id')} in {LANGS[lang]}", flush=True)
-    return jsonify({"ok": True, "conversation_id": out.get("conversation_id")})
+        print(f"[call] {masked} {call_type} failed {r.status_code}: {str(out)[:300]}", flush=True)
+        return False, f"ElevenLabs refused ({r.status_code})"
+    print(f"[call] {masked} {call_type} call started {out.get('conversation_id')} in {LANGS[lang]}", flush=True)
+    return True, out.get("conversation_id") or ""

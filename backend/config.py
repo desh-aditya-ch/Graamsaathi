@@ -33,6 +33,8 @@ SESSION_TTL  = 600
 # ── Scheme DB ─────────────────────────────────────────────────────────────────
 SCHEME_STALE_DAYS    = 90
 REMINDER_DAYS        = 15
+# Reminder call after a "yes" (services/reminders.py). 60 s for testing; 604800 = 7 days.
+REMINDER_DELAY_SECONDS = int(os.getenv("REMINDER_DELAY_SECONDS", "60"))
 PHONE_RETENTION_DAYS = 90
 
 # ── Flask ─────────────────────────────────────────────────────────────────────

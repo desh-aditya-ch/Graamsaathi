@@ -19,3 +19,6 @@ MCP_TOKEN = os.getenv("MCP_TOKEN", "")
 SCHEME_STALE_DAYS = int(os.getenv("SCHEME_STALE_DAYS", "90"))
 
 PORT = int(os.getenv("PORT", "8001"))
+
+# Reminder call after the caller says yes (placed by the backend). 60 s for testing; 604800 = 7 days.
+REMINDER_DELAY_SECONDS = int(os.getenv("REMINDER_DELAY_SECONDS", "60"))

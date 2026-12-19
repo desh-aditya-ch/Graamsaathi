@@ -6,7 +6,7 @@ import {
   Camera01Icon, FileUploadIcon, RotateLeft01Icon, ScanIcon, UserCheck01Icon, CheckListIcon, PrinterIcon,
   Mic01Icon, Ticket01Icon, Tick01Icon, ArrowRight01Icon, ShieldUserIcon,
   SentIcon, RepeatIcon, VolumeHighIcon, PauseIcon, PlayIcon, TractorIcon, ElderIcon, WomanIcon, StudentIcon, LaborIcon, WheelchairIcon,
-  ThumbsUpIcon, ThumbsDownIcon, Alert02Icon, Location01Icon, Cancel01Icon, IdentityCardIcon,
+  ThumbsUpIcon, ThumbsDownIcon, Alert02Icon, Location01Icon, Cancel01Icon, IdentityCardIcon, CallIcon,
 } from "@hugeicons/core-free-icons";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,6 +114,8 @@ export function Kiosk() {
   const [toast, setToast] = useState<Toast | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
   const [spoken, setSpoken] = useState<string | null>(null);
+  // "Shall Gramsaathi call you to remind you to apply?" asked when the slip is shown.
+  const [remind, setRemind] = useState<{ phase: "asking" | "yes" | "no"; needsPhone: boolean; phoneLast4?: string } | null>(null);
   const [earState, setEarState] = useState<"off" | "waiting" | "hearing">("off");
   const [handsFree, setHandsFree] = useState(true);
   const [quiet, setQuiet] = useState(false);
@@ -148,15 +150,17 @@ export function Kiosk() {
     finally { setBusy(false); }
   }, []);
 
+  const armListen = () => { wantListen.current = true; setListenTick((n) => n + 1); };
   // Gramsaathi speaking closes the microphone (it would hear the kiosk's own voice); it reopens when the voice ends.
-  const play = (audio?: string | null) => { ear.current?.stop(false); setPhase("speaking"); playWav(audio, () => { setPhase("idle"); armListen(); }); };
-  const speak = (text: string, audio?: string | null) => { say("gramsaathi", text); lastAudio.current = audio ?? null; play(audio); };
+  // `after` runs when the voice ends (instead of reopening the mic), e.g. to ask the next question.
+  const play = (audio?: string | null, after?: () => void) => { ear.current?.stop(false); setPhase("speaking"); playWav(audio, () => { setPhase("idle"); if (after) after(); else armListen(); }); };
+  const speak = (text: string, audio?: string | null, after?: () => void) => { say("gramsaathi", text); lastAudio.current = audio ?? null; play(audio, after); };
   const repeat = () => { stopListening(false); stopAudio(); if (lastAudio.current) play(lastAudio.current); };
 
   // ── session ─────────────────────────────────────────────────────────────
   const begin = (d: { session_id: string; question: string; audio_b64?: string | null; prior_facts?: Facts }, note?: string, history: Msg[] = []) => {
     setSid(d.session_id); setMsgs(history); setFacts(d.prior_facts ?? {}); setDocs({}); setLive(null);
-    setSlip(null); setReports(null); setSpoken(null); setQr(null); setInteg({ status: "clean", flags: [] });
+    setSlip(null); setReports(null); setSpoken(null); setQr(null); setInteg({ status: "clean", flags: [] }); setRemind(null);
     setOffer(null); setApp(null); setApStage("choose"); needChange.current = false;
     if (note) say("sys", note);
     setView("talk");
@@ -199,6 +203,45 @@ export function Kiosk() {
     if (d.slip) { setSlip(d.slip); await offerSchemes(step); }
   };
 
+  // Reminder call: ask once the plan is on screen; the answer comes by voice or the Yes / No buttons.
+  type RemindReply = { answer: "yes" | "no" | null; say: string; audio?: string | null; needs_phone?: boolean;
+    scheduled?: boolean; phone_last4?: string; available?: boolean; already?: string | null };
+  const askReminder = async () => {
+    try {
+      const d = await api<RemindReply>(`/api/sessions/${sid}/reminder/ask`, { method: "POST" });
+      if (!d.available || d.already) return;
+      setRemind({ phase: "asking", needsPhone: !!d.needs_phone });
+      speak(d.say, d.audio);
+    } catch { /* calls not set up: no question */ }
+  };
+  const remindAnswer = async (body: { answer?: "yes" | "no"; text?: string }) => {
+    const d = await api<RemindReply>(`/api/sessions/${sid}/reminder`,
+      postJson({ ...body, phone: phone.trim() || undefined }));
+    if (d.answer === "yes" && d.scheduled) setRemind({ phase: "yes", needsPhone: false, phoneLast4: d.phone_last4 });
+    else if (d.answer === "yes" && d.needs_phone) setRemind({ phase: "asking", needsPhone: true });
+    else if (d.answer === "no") setRemind({ phase: "no", needsPhone: false });
+    if (d.say) speak(d.say, d.audio);
+  };
+  const remindCard = remind && (
+    <div className="w-full rounded-2xl border border-border bg-muted/50 p-4" aria-live="polite">
+                    {remind.phase === "asking" ? (<>
+                      <p className="font-medium">Shall Gramsaathi call you later to remind you to apply?</p>
+                      {remind.needsPhone && (
+                        <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Mobile number" inputMode="tel"
+                          aria-label="Mobile number for the reminder call" className="mt-3 h-11 rounded-full px-4" />
+                      )}
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <Button className="h-11 rounded-full bg-green-600 text-white hover:bg-green-700" disabled={busy}
+                          onClick={() => run("Booking the reminder call", () => remindAnswer({ answer: "yes" }))}>Yes, call me</Button>
+                        <Button variant="outline" className="h-11 rounded-full" disabled={busy}
+                          onClick={() => run("Noting your answer", () => remindAnswer({ answer: "no" }))}>No, thanks</Button>
+                      </div>
+                    </>) : remind.phase === "yes" ? (
+                      <p className="flex items-center gap-2 font-medium"><Icon icon={CallIcon} size={18} />
+                        Reminder call booked{remind.phoneLast4 ? ` to the number ending ${remind.phoneLast4}` : ""}.</p>
+                    ) : <p className="text-sm text-muted-foreground">No reminder call.</p>}
+                  </div>
+  );
   // ── guided application: name a scheme -> each document in turn -> fix or apply ──
   const offerSchemes = async (step: (s: string) => void) => {
     step("Listing the schemes the family may get");
@@ -221,7 +264,8 @@ export function Kiosk() {
     if (d.result) { setApStage("result"); if (d.result.integrity) setInteg(d.result.integrity); }
     else if (d.scheme) { setApStage("scan"); wantListen.current = false; cameraOn(); }
     setPhase("idle");
-    speak(d.say, d.audio_b64);
+    // The application is done: after its result is spoken, ask about the reminder call.
+    speak(d.say, d.audio_b64, d.result ? () => { askReminder(); } : undefined);
   };
   const startApply = async (body: { text?: string; scheme_id?: string }, step: (s: string) => void) => {
     if (body.text) say("user", body.text);
@@ -275,9 +319,11 @@ export function Kiosk() {
 
   // Where a spoken or typed answer goes. The mic closes whenever the screen changes, so the one captured at start is right.
   const onAnswer = (text: string, step: (s: string) => void) =>
-    view !== "apply" ? send(text, step) : apStage === "scan" ? docAnswer(text, step) : startApply({ text }, step);
+    remind?.phase === "asking" ? remindAnswer({ text })
+    : view !== "apply" ? send(text, step) : apStage === "scan" ? docAnswer(text, step) : startApply({ text }, step);
   const canListen = !!sid && ((view === "talk" && !slip) || (view === "apply" && apStage === "choose" && !!offer?.schemes.length)
-    || (view === "apply" && apStage === "scan" && app?.current != null));
+    || (view === "apply" && apStage === "scan" && app?.current != null)
+    || (remind?.phase === "asking" && !remind.needsPhone));
   const sendText = (text: string) => { stopListening(false); if (text.trim() && canListen && !busy) run("Reading the answer", (step) => onAnswer(text.trim(), step)); };
 
   // ── microphone: hands-free turn taking ──────────────────────────────────
@@ -346,7 +392,6 @@ export function Kiosk() {
     raf = requestAnimationFrame(tick);
   };
   const stopListening = (sendIt: boolean) => ear.current?.stop(sendIt);
-  const armListen = () => { wantListen.current = true; setListenTick((n) => n + 1); };
 
   // ── camera ──────────────────────────────────────────────────────────────
   const cameraOn = async () => {
@@ -441,6 +486,7 @@ export function Kiosk() {
     step("Checking which documents are ready");
     setReports(await api<Reports>(`/api/sessions/${sid}/schemes`));
     setSlip(d.slip); setPhase("idle"); setView("slip");
+    askReminder();
   });
   const showSchemes = () => run("Matching every scheme", async () => {
     setReports(await api<Reports>(`/api/sessions/${sid}/schemes`)); setMatcherOpen(true); setPhase("idle");
@@ -886,6 +932,7 @@ export function Kiosk() {
                         </div>
                       )}
                       {res.apply_at && <p className="mt-5 flex items-center gap-1.5 text-sm text-muted-foreground"><Icon icon={Location01Icon} size={14} />Apply at {res.apply_at}</p>}
+                      {remindCard && <div className="mt-5">{remindCard}</div>}
                       <div className="mt-6 flex flex-wrap gap-3">
                         {readAloud("repeat", "Hear it again")}
                         <Button variant="outline" className="rounded-full" onClick={() => { setApStage("choose"); setApp(null); if (offer) speak(offer.say, offer.audio_b64); }} disabled={busy}>
@@ -1030,6 +1077,7 @@ export function Kiosk() {
                     {slip.schemes_likely.length > 4 && <p className="text-xs opacity-70">and {slip.schemes_likely.length - 4} more on the printed slip</p>}
                   </div>
                 </TearTicket>
+                {remindCard}
                 <div className="grid w-full gap-3">
                   <Button size="lg" className="h-12 rounded-full text-base" onClick={() => setPrintOpen(true)}><Icon icon={PrinterIcon} /> Print slip</Button>
                   <div className="flex items-center gap-2">

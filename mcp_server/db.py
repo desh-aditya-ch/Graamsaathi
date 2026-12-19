@@ -7,3 +7,5 @@ db = _client[DB_NAME]
 
 schemes    = db["schemes"]
 grievances = db["grievances"]
+call_refs  = db["call_refs"]        # written by the backend when it places a call
+reminders  = db["call_reminders"]   # read by the backend's reminder scheduler

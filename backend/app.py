@@ -74,6 +74,8 @@ def create_app():
     warm_openings()   # voice the kiosk greetings once, so Start is instant
     from services.translate import warm as warm_translations
     warm_translations()   # scheme and office names in every language, for slips
+    from services import reminders
+    reminders.start()     # places reminder calls when due, even with the website closed
 
     # Panchayat admin from .env: created once if missing (password stored hashed, never in plain text).
     if config.ADMIN_EMAIL and config.ADMIN_PASSWORD:

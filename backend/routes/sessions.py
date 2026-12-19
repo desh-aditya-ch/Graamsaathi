@@ -1,7 +1,9 @@
 """Session lifecycle: start, chat (text), end → slip, plus resume / schemes / whatsapp / liveness / integrity."""
 from flask import Blueprint, request, jsonify
 from datetime import datetime
-import base64, hashlib, uuid
+import base64, hashlib, re, uuid
+
+import config
 
 from models import sessions, schemes as schemes_col
 from services import (claude_service, rules_engine, slip_generator, tts, stt, guardrails,
@@ -472,3 +474,114 @@ def _generate_slip(session_id: str, facts: dict, lang: str) -> dict:
         "integrity": integ["status"],
     })
     return slip
+
+
+# ── Reminder call: "Shall Gramsaathi call you to remind you to apply?" ─────────────────────────────────────
+
+REMIND_ASK = {
+    "en-IN": "Shall I call you on your phone after some days, to remind you to apply for these schemes? Say yes or no.",
+    "hi-IN": "क्या मैं कुछ दिन बाद आपको फ़ोन करके याद दिलाऊँ कि इन योजनाओं के लिए आवेदन करना है? हाँ या ना बोलिए।",
+    "te-IN": "ఈ పథకాలకు దరఖాస్తు చేయమని గుర్తు చేయడానికి, కొన్ని రోజుల తర్వాత మీకు ఫోన్ చేయమంటారా? అవును లేదా వద్దు చెప్పండి.",
+    "ta-IN": "இந்த திட்டங்களுக்கு விண்ணப்பிக்க நினைவூட்ட, சில நாட்கள் கழித்து உங்களுக்கு போன் செய்யட்டுமா? ஆம் அல்லது வேண்டாம் சொல்லுங்கள்.",
+    "kn-IN": "ಈ ಯೋಜನೆಗಳಿಗೆ ಅರ್ಜಿ ಹಾಕಲು ನೆನಪಿಸಲು, ಕೆಲವು ದಿನಗಳ ನಂತರ ನಿಮಗೆ ಫೋನ್ ಮಾಡಲೇ? ಹೌದು ಅಥವಾ ಬೇಡ ಹೇಳಿ.",
+    "mr-IN": "या योजनांसाठी अर्ज करायची आठवण करून द्यायला, काही दिवसांनी तुम्हाला फोन करू का? हो किंवा नाही सांगा.",
+}
+REMIND_YES = {
+    "en-IN": "Okay. I will call you to remind you. Thank you!",
+    "hi-IN": "ठीक है। मैं आपको याद दिलाने के लिए फ़ोन करूँगी। धन्यवाद!",
+    "te-IN": "సరే. గుర్తు చేయడానికి మీకు ఫోన్ చేస్తాను. ధన్యవాదాలు!",
+    "ta-IN": "சரி. நினைவூட்ட உங்களுக்கு போன் செய்கிறேன். நன்றி!",
+    "kn-IN": "ಸರಿ. ನೆನಪಿಸಲು ನಿಮಗೆ ಫೋನ್ ಮಾಡುತ್ತೇನೆ. ಧನ್ಯವಾದಗಳು!",
+    "mr-IN": "ठीक आहे. आठवण करून द्यायला मी तुम्हाला फोन करेन. धन्यवाद!",
+}
+REMIND_NO = {
+    "en-IN": "Okay, no call. All the best with your application!",
+    "hi-IN": "ठीक है, फ़ोन नहीं करूँगी। आवेदन के लिए शुभकामनाएँ!",
+    "te-IN": "సరే, ఫోన్ చేయను. మీ దరఖాస్తుకు శుభాకాంక్షలు!",
+    "ta-IN": "சரி, போன் செய்ய மாட்டேன். உங்கள் விண்ணப்பத்துக்கு வாழ்த்துகள்!",
+    "kn-IN": "ಸರಿ, ಫೋನ್ ಮಾಡುವುದಿಲ್ಲ. ನಿಮ್ಮ ಅರ್ಜಿಗೆ ಶುಭಾಶಯಗಳು!",
+    "mr-IN": "ठीक आहे, फोन करणार नाही. अर्जासाठी शुभेच्छा!",
+}
+REMIND_PHONE = {
+    "en-IN": "Please type your mobile number, then press Yes.",
+    "hi-IN": "कृपया अपना मोबाइल नंबर लिखिए, फिर हाँ दबाइए।",
+    "te-IN": "దయచేసి మీ మొబైల్ నంబర్ టైప్ చేసి, అవును నొక్కండి.",
+    "ta-IN": "உங்கள் மொபைல் எண்ணை டைப் செய்து, ஆம் அழுத்துங்கள்.",
+    "kn-IN": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಮೊಬೈಲ್ ನಂಬರ್ ಟೈಪ್ ಮಾಡಿ, ಹೌದು ಒತ್ತಿ.",
+    "mr-IN": "कृपया तुमचा मोबाइल नंबर लिहा, मग हो दाबा.",
+}
+# Spoken yes / no in the kiosk languages. "No" is checked first ("vaddu", "nahi", "illa"…).
+_NO_WORDS = re.compile(r"\b(no|nope|don'?t|not now|later)\b|नहीं|ना\b|नको|नाही|వద్దు|లేదు|కాదు|வேண்டாம்|இல்லை|ಬೇಡ|ಇಲ್ಲ", re.I)
+_YES_WORDS = re.compile(r"\b(yes|yeah|ok|okay|sure|please)\b|हाँ|हां|जी|ठीक|हो\b|होय|అవును|సరే|చేయండి|ఔను|ஆம்|சரி|ஆமா|ಹೌದು|ಸರಿ|ಮಾಡಿ", re.I)
+
+
+def _yes_no(text: str) -> str | None:
+    t = str(text or "").strip()
+    if _NO_WORDS.search(t):
+        return "no"
+    if _YES_WORDS.search(t):
+        return "yes"
+    return None
+
+
+@bp.post("/<session_id>/reminder/ask")
+def reminder_ask(session_id: str):
+    session = sessions.find_one({"session_id": session_id}, {"language": 1, "reminder": 1})
+    if not session:
+        return jsonify({"error": "session not found"}), 404
+    lang = session.get("language", "en-IN")
+    from routes.voice_agent import _calling_ready, _demo_phone
+    say = REMIND_ASK.get(lang, REMIND_ASK["en-IN"])
+    return jsonify({"say": say, "audio": _b64_audio(say, lang), "available": _calling_ready(),
+                    "needs_phone": not _demo_phone(), "already": (session.get("reminder") or {}).get("answer")})
+
+
+@bp.post("/<session_id>/reminder")
+def reminder_answer(session_id: str):
+    """{answer: "yes"|"no"} from the buttons, or {text} from the microphone; {phone} when no fixed demo number."""
+    from routes.voice_agent import _calling_ready, _demo_phone, _phone
+    from services import reminders
+    session = sessions.find_one({"session_id": session_id}, {"_id": 0})
+    if not session:
+        return jsonify({"error": "session not found"}), 404
+    lang = session.get("language", "en-IN")
+    data = request.get_json(silent=True) or {}
+    answer = data.get("answer") if data.get("answer") in ("yes", "no") else _yes_no(data.get("text"))
+    if not answer:                                    # unclear: ask again
+        say = REMIND_ASK.get(lang, REMIND_ASK["en-IN"])
+        return jsonify({"answer": None, "say": say, "audio": _b64_audio(say, lang)})
+    if answer == "no":
+        sessions.update_one({"session_id": session_id}, {"$set": {"reminder": {"answer": "no", "at": datetime.utcnow()}}})
+        say = REMIND_NO.get(lang, REMIND_NO["en-IN"])
+        return jsonify({"answer": "no", "say": say, "audio": _b64_audio(say, lang)})
+    if not _calling_ready():
+        return jsonify({"error": "Phone calls are not set up yet."}), 503
+    phone = _demo_phone() or _phone(data.get("phone"))
+    if not phone:
+        say = REMIND_PHONE.get(lang, REMIND_PHONE["en-IN"])
+        return jsonify({"answer": "yes", "needs_phone": True, "say": say, "audio": _b64_audio(say, lang)})
+    slip = session.get("slip") or _generate_slip(session_id, session.get("facts", {}), lang)
+    labels = slip.get("carry_these") or []
+    schemes = [{"name": s["name"], "name_local": s.get("name_local"), "apply_at": s.get("apply_at"), "documents": labels}
+               for s in slip.get("schemes_likely", [])] or \
+              [{"name": s["name"], "name_local": s.get("name_local"), "apply_at": s.get("apply_at"), "documents": labels}
+               for s in slip.get("schemes_check", [])]
+    applied = (session.get("apply") or {}).get("scheme")
+    if applied:                                       # the scheme they just applied for comes first
+        docs = [d.get("label") for d in (session.get("apply") or {}).get("docs", []) if d.get("label")]
+        local = next((x.get("name_local") for x in schemes if x["name"] == applied["name"]), None)
+        schemes = [{"name": applied["name"], "name_local": local, "apply_at": applied.get("apply_at"),
+                    "documents": docs or labels}] + [x for x in schemes if x["name"] != applied["name"]]
+    if not schemes:
+        say = REMIND_NO.get(lang, REMIND_NO["en-IN"])
+        return jsonify({"answer": "no", "say": say, "audio": _b64_audio(say, lang), "reason": "no schemes"})
+    facts = session.get("facts") or {}
+    # Kept with the family's Aadhaar record (the same key the "returning family" lookup uses).
+    row = reminders.schedule(phone, lang, str(facts.get("name") or ""), schemes, "kiosk",
+                             session_id=session_id, user_key=session.get("user_key"),
+                             family_code=slip.get("family_code"))
+    sessions.update_one({"session_id": session_id}, {"$set": {"reminder": {
+        "answer": "yes", "at": datetime.utcnow(), "due_at": row["due_at"], "phone_last4": phone[-4:]}}})
+    say = REMIND_YES.get(lang, REMIND_YES["en-IN"])
+    return jsonify({"answer": "yes", "scheduled": True, "say": say, "audio": _b64_audio(say, lang),
+                    "in_seconds": config.REMINDER_DELAY_SECONDS, "phone_last4": phone[-4:]})
