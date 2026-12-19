@@ -16,7 +16,7 @@ from flask import Blueprint, request, jsonify
 
 from models import sessions, schemes as schemes_col
 from services import rules_engine, apply_service, integrity, slip_generator, doc_checks
-from routes.sessions import _b64_audio
+from routes.sessions import _b64_audio, warm_voices
 from routes.documents import _compare_stored_docs, _apply_aadhaar
 
 bp = Blueprint("apply", __name__, url_prefix="/api/sessions")
@@ -31,12 +31,27 @@ def _candidates(facts: dict) -> list:
     return [r for r in report if r["result"] != "does_not_apply"]
 
 
-def _doc_list(documents: list, prompts: dict) -> list:
+# Scanning is done by pressing the big green button on the kiosk; every request to show a card ends with this.
+PRESS = {
+    "en-IN": "Hold it in front of the camera and press the green button.",
+    "te-IN": "కెమెరా ముందు పెట్టి, ఆకుపచ్చ బటన్ నొక్కండి.",
+    "hi-IN": "इसे कैमरे के सामने रखकर हरा बटन दबाइए।",
+    "ta-IN": "கேமரா முன் வைத்து, பச்சை பொத்தானை அழுத்துங்கள்.",
+    "kn-IN": "ಕ್ಯಾಮೆರಾ ಮುಂದೆ ಹಿಡಿದು, ಹಸಿರು ಬಟನ್ ಒತ್ತಿ.",
+    "mr-IN": "कॅमेऱ्यासमोर धरून हिरवे बटण दाबा.",
+}
+
+
+def with_press(say: str, lang: str) -> str:
+    return f"{say.strip()} {PRESS.get(lang, PRESS['en-IN'])}".strip()
+
+
+def _doc_list(documents: list, prompts: dict, lang: str = "en-IN") -> list:
     ids = list(dict.fromkeys(documents))
     if "aadhaar" in ids and "age_proof" in ids:
         ids.remove("age_proof")            # Aadhaar carries the date of birth
     return [{"id": d, "label": apply_service.label(d), "status": "pending",
-             "prompt": prompts.get(d) or f"Please show your {apply_service.label(d)} to the camera."} for d in ids]
+             "prompt": with_press(prompts.get(d) or f"Please show your {apply_service.label(d)}.", lang)} for d in ids]
 
 
 def _public(app: dict) -> dict:
@@ -136,13 +151,17 @@ def start(sid: str):
     chosen = next(c for c in cands if c["id"] == pick["scheme_id"])
     app = {"scheme": {"id": chosen["id"], "name": chosen["name"], "apply_at": chosen.get("apply_at"),
                       "result": chosen["result"], "benefit_amount_monthly": chosen.get("benefit_amount_monthly")},
-           "docs": _doc_list(chosen.get("documents", []), pick["doc_prompts"]),
+           "docs": _doc_list(chosen.get("documents", []), pick["doc_prompts"], lang),
            "current": 0, "started_at": datetime.utcnow().isoformat(), "result": None}
     already = session.get("docs") or {}
     for d in app["docs"]:                  # a card read earlier in this visit is not asked for again
         if d["id"] in already:
             d.update(status="scanned", extracted=already[d["id"]], reused=True)
-    return jsonify({"matched": True, **_advance(sid, app, lang, lead=pick.get("say") or "")})
+    body = _advance(sid, app, lang, lead=pick.get("say") or "")
+    # The request for each later document is voiced now, while the first one is being scanned, so moving on
+    # to the next document after a card is read needs no wait for speech.
+    warm_voices([d["prompt"] for d in app["docs"] if d["status"] == "pending"][1:], lang)
+    return jsonify({"matched": True, **body})
 
 
 def _current(sid: str):
@@ -174,6 +193,7 @@ def scan(sid: str):
         return jsonify({"error": f"could not read the document: {e}"}), 502
 
     def reject(reason: str, say: str, seen: str):
+        say = with_press(say, lang)
         doc["tries"] = doc.get("tries", 0) + 1
         sessions.update_one({"session_id": sid}, {"$set": {"apply": app}})
         return jsonify({**_public(app), "accepted": False, "reason": reason, "seen": seen, "tries": doc["tries"],
@@ -183,7 +203,7 @@ def scan(sid: str):
     if request.form.get("auto") == "1" and not r["is_document"]:
         # The camera took a photo but no document could be made out (too blurry, too far, or a face).
         # Ask again in their language, but do not count it as a try at the wrong card.
-        say = r["retry_say"] or f"I could not see the {label}. Please show it again, close to the camera and still."
+        say = with_press(r["retry_say"] or f"I could not see the {label}. Please show it again, close and still.", lang)
         return jsonify({**_public(app), "accepted": False, "reason": "nothing", "seen": r["seen"],
                         "say": say, "audio_b64": _b64_audio(say, lang)})
     if not r["right_kind"]:
@@ -194,6 +214,19 @@ def scan(sid: str):
                       r["seen"] if r["ok"] else f"{r['seen']} (not readable)")
 
     issues, warning, lead = [], None, ""
+    if doc["id"] not in apply_service.NOT_APPLICANT:
+        # The card must belong to the person who answered the questions: same gender, about the same age.
+        problem = said_vs_card(session.get("facts") or {}, fields, doc["id"], lang)
+        if problem:
+            kind, say_it, seen_it = problem
+            doc["mismatch_tries"] = doc.get("mismatch_tries", 0) + 1
+            if kind == "reject" and doc["mismatch_tries"] < 2:
+                return reject("mismatch", say_it, seen_it)
+            # Shown again (maybe the answer in the conversation was wrong): accept it, but flag it for the
+            # panchayat and show it on the kiosk.
+            issues.append({"doc1": doc["id"], "doc2": doc["id"], "field": "Conversation vs card", "value1": "said",
+                           "value2": seen_it, "issue": f"{seen_it}. Check that this {label} is the visitor's own."})
+            warning = seen_it
     if r["id_problem"] == "checksum":
         # A misread digit also fails the check, so ask once more before flagging it.
         doc["checksum_fails"] = doc.get("checksum_fails", 0) + 1
@@ -239,6 +272,53 @@ def scan(sid: str):
     body = _advance(sid, app, lang, lead=lead)
     return jsonify({**body, "accepted": True, "seen": r["seen"], "extracted": fields, "warning": warning,
                     "returning_user": returning})
+
+
+# Said in the conversation vs printed on the card, spoken in the family's language.
+_SAID = {
+    "gender": {
+        "en-IN": {"male": "This {doc} belongs to a man, but you said you are a woman. Please show your own {doc}.",
+                  "female": "This {doc} belongs to a woman, but you said you are a man. Please show your own {doc}."},
+        "te-IN": {"male": "ఈ {doc} ఒక మగవారిది. మీరు ఆడవారు అని చెప్పారు. దయచేసి మీ సొంత {doc} చూపించండి.",
+                  "female": "ఈ {doc} ఒక ఆడవారిది. మీరు మగవారు అని చెప్పారు. దయచేసి మీ సొంత {doc} చూపించండి."},
+        "hi-IN": {"male": "यह {doc} किसी आदमी का है। आपने बताया था कि आप औरत हैं। कृपया अपना {doc} दिखाइए।",
+                  "female": "यह {doc} किसी औरत का है। आपने बताया था कि आप आदमी हैं। कृपया अपना {doc} दिखाइए।"},
+        "ta-IN": {"male": "இந்த {doc} ஒரு ஆணுடையது. நீங்கள் பெண் என்று சொன்னீர்கள். உங்கள் சொந்த {doc} காட்டுங்கள்.",
+                  "female": "இந்த {doc} ஒரு பெண்ணுடையது. நீங்கள் ஆண் என்று சொன்னீர்கள். உங்கள் சொந்த {doc} காட்டுங்கள்."},
+        "kn-IN": {"male": "ಈ {doc} ಒಬ್ಬ ಗಂಡಸಿನದು. ನೀವು ಹೆಂಗಸು ಎಂದು ಹೇಳಿದ್ದೀರಿ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸ್ವಂತ {doc} ತೋರಿಸಿ.",
+                  "female": "ಈ {doc} ಒಬ್ಬ ಹೆಂಗಸಿನದು. ನೀವು ಗಂಡಸು ಎಂದು ಹೇಳಿದ್ದೀರಿ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸ್ವಂತ {doc} ತೋರಿಸಿ."},
+        "mr-IN": {"male": "हे {doc} एका पुरुषाचे आहे. तुम्ही बाई आहात असे सांगितले. कृपया तुमचे स्वतःचे {doc} दाखवा.",
+                  "female": "हे {doc} एका बाईचे आहे. तुम्ही पुरुष आहात असे सांगितले. कृपया तुमचे स्वतःचे {doc} दाखवा."},
+    },
+    "age": {
+        "en-IN": "By the date of birth on this {doc} the age is {a}, but you said {b}. Please show your own {doc}.",
+        "te-IN": "ఈ {doc} ప్రకారం వయసు {a} ఏళ్ళు, కానీ మీరు {b} ఏళ్ళు అని చెప్పారు. దయచేసి మీ సొంత {doc} చూపించండి.",
+        "hi-IN": "इस {doc} के हिसाब से उम्र {a} साल है, पर आपने {b} साल बताई थी। कृपया अपना {doc} दिखाइए।",
+        "ta-IN": "இந்த {doc} படி வயது {a}, ஆனால் நீங்கள் {b} வயது என்று சொன்னீர்கள். உங்கள் சொந்த {doc} காட்டுங்கள்.",
+        "kn-IN": "ಈ {doc} ಪ್ರಕಾರ ವಯಸ್ಸು {a}, ಆದರೆ ನೀವು {b} ವರ್ಷ ಎಂದು ಹೇಳಿದ್ದೀರಿ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಸ್ವಂತ {doc} ತೋರಿಸಿ.",
+        "mr-IN": "या {doc} प्रमाणे वय {a} वर्षे आहे, पण तुम्ही {b} वर्षे सांगितले. कृपया तुमचे स्वतःचे {doc} दाखवा.",
+    },
+}
+AGE_REJECT, AGE_WARN = 5, 2     # years between the age said and the age on the card
+
+
+def said_vs_card(facts: dict, fields: dict, doc_id: str, lang: str):
+    """("reject" | "warn", what to say, what was found) when the card does not fit the person who answered;
+    None when it fits or there is nothing to compare."""
+    local = slip_generator.doc_label(doc_id, lang)
+    said_g, card_g = str(facts.get("gender") or "").lower(), str(fields.get("gender") or "").lower()
+    if said_g in ("male", "female") and card_g in ("male", "female") and said_g != card_g:
+        say = _SAID["gender"].get(lang, _SAID["gender"]["en-IN"])[card_g].format(doc=local)
+        return "reject", say, f"{doc_checks.KINDS.get(doc_id, doc_id)} is of a {card_g}, but the visitor said {said_g}"
+    said_a = facts.get("age")
+    card_a = integrity.age_from_dob(str(fields.get("dob") or "")) if fields.get("dob") else None
+    if isinstance(said_a, (int, float)) and card_a is not None and abs(card_a - said_a) > AGE_WARN:
+        found = f"Age on the card is {card_a}, the visitor said {int(said_a)}"
+        if abs(card_a - said_a) > AGE_REJECT:
+            say = _SAID["age"].get(lang, _SAID["age"]["en-IN"]).format(doc=local, a=card_a, b=int(said_a))
+            return "reject", say, found
+        return "warn", "", found
+    return None
 
 
 def applicant_ref(docs: dict) -> dict | None:

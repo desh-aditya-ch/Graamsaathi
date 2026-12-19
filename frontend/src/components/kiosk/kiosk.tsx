@@ -31,6 +31,7 @@ import {
 import { toWav16k, playWav, stopAudio, pauseAudio, resumeAudio, onPlayState, type PlayState } from "@/lib/audio";
 import { ACCENT, ACCENT_INK, ACCENT_ON, ACCENT_SOFT, ACCENT_TEXT, DANGER, PAPER, useScheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
+import { cameraMayShoot, frameMayShoot, quietForVoice } from "@/lib/scan-gate";
 
 type Phase = "idle" | "listening" | "thinking" | "speaking";
 type Msg = { who: "gramsaathi" | "user" | "sys" | "warn"; text: string };
@@ -50,8 +51,14 @@ if (typeof window !== "undefined") window.addEventListener("pointerdown", unlock
 // and read: about 1 second of holding, then 2-4 seconds of reading. A blurry shot is retried quietly while the card is
 // still held up. After "wrong card" or "no card", the next shot waits for the picture to change (MOTION_DIFF), so the
 // same frame is not sent again and again.
-// When a card is not recognised, Gramsaathi asks to see it again; auto photos pause RETRY_PAUSE_MS while that is said.
-const MOTION_DIFF = 10, STILL_DIFF = 6, STILL_TICKS = 5, TICK_MS = 200, DETAIL_MIN = 2.5, RETRY_PAUSE_MS = 3_000;
+// Which of camera / microphone / voice may act at each moment is decided in lib/scan-gate.ts.
+const MOTION_DIFF = 10, STILL_DIFF = 6, STILL_TICKS = 5, TICK_MS = 200, DETAIL_MIN = 2.5;
+const BURST = 4, BURST_GAP_MS = 120;
+// The green scan button's label in each kiosk language (Gramsaathi tells the family to press it).
+const SCAN_WORD: Record<string, string> = {
+  "te-IN": "స్కాన్ చేయండి", "hi-IN": "स्कैन करें", "ta-IN": "ஸ்கேன் செய்யுங்கள்",
+  "kn-IN": "ಸ್ಕ್ಯಾನ್ ಮಾಡಿ", "mr-IN": "स्कॅन करा",
+};   // the photo sent is the sharpest of 4 frames taken over about 0.4 s
 const SILENCE_MS = 1_600;    // pause after speech that counts as "finished answering"; lower = snappier, higher = fewer cut-offs
 const NO_SPEECH_MS = 15_000; // nobody spoke: close the mic quietly
 
@@ -81,7 +88,7 @@ export function Kiosk() {
   const [apStage, setApStage] = useState<"choose" | "scan" | "result">("choose");
   const [offer, setOffer] = useState<ApplyOffer | null>(null);
   const [app, setApp] = useState<ApplyState | null>(null);
-  const [autoShot, setAutoShot] = useState(true);
+  const [autoShot, setAutoShot] = useState(false);   // scanning is by the green button; auto-capture is optional
   const [hold, setHold] = useState(0);
   const [lang, setLang] = useState("te-IN");
   const [sid, setSid] = useState<string | null>(null);
@@ -122,8 +129,8 @@ export function Kiosk() {
   const logRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const lastAudio = useRef<string | null>(null);
-  const needChange = useRef(false);
-  const retryAfter = useRef(0);       // no auto photo before this time (while "please show it again" is being said)   // after a "wrong card" / "no card" auto shot, wait for the picture to change
+  const needChange = useRef(false);   // after a card was not recognised, wait for the picture to change
+  const shotFrame = useRef<Float32Array | null>(null);   // tiny copy of the last auto photo, to tell if the picture changed
 
   const say = (who: Msg["who"], text: string) => setMsgs((m) => [...m, { who, text }]);
   const notify = (title: string, description?: string, tone: Toast["tone"] = "info") =>
@@ -141,7 +148,8 @@ export function Kiosk() {
     finally { setBusy(false); }
   }, []);
 
-  const play = (audio?: string | null) => { setPhase("speaking"); playWav(audio, () => { setPhase("idle"); armListen(); }); };
+  // Gramsaathi speaking closes the microphone (it would hear the kiosk's own voice); it reopens when the voice ends.
+  const play = (audio?: string | null) => { ear.current?.stop(false); setPhase("speaking"); playWav(audio, () => { setPhase("idle"); armListen(); }); };
   const speak = (text: string, audio?: string | null) => { say("gramsaathi", text); lastAudio.current = audio ?? null; play(audio); };
   const repeat = () => { stopListening(false); stopAudio(); if (lastAudio.current) play(lastAudio.current); };
 
@@ -230,9 +238,10 @@ export function Kiosk() {
     try {
       const fd = new FormData(); fd.append("image", blob, "doc.jpg"); if (auto) fd.append("auto", "1");
       const d = await api<ApplyStep>(`/api/sessions/${sid}/apply/scan`, { method: "POST", body: fd });
-      needChange.current = auto && (d.reason === "nothing" || d.reason === "wrong_document" || d.reason === "not_owner");
-      // Not recognised: Gramsaathi asks to show it again. No new photo until that request has been said.
-      if (d.accepted === false) retryAfter.current = performance.now() + RETRY_PAUSE_MS;
+      // After any photo the camera waits for the picture to change before the next one: a card that was not
+      // recognised has to be moved or held closer, and a card that was read has to be swapped for the next one
+      // (else the Aadhaar still held up would be read again as the "wrong" ration card).
+      needChange.current = auto || d.accepted === false;
       step(d.accepted ? "Read. Moving to the next document" : "That was not the right card");
       if (d.accepted && d.extracted) {
         const doc = app?.docs[app.current ?? 0];
@@ -242,7 +251,8 @@ export function Kiosk() {
         else if (d.returning_user?.returning) notify("Returning family", "Earlier answers restored from the last visit.", "good");
       } else if (d.accepted === false) {
         const title = d.reason === "not_owner" ? "Not in the visitor's name" : d.reason === "unreadable" ? "Could not read it"
-          : d.reason === "nothing" ? "Document not recognised" : "Wrong document";
+          : d.reason === "nothing" ? "Document not recognised"
+          : d.reason === "mismatch" ? "Does not match the answers" : "Wrong document";
         say("warn", `${title}: ${d.seen ?? ""}`);
         notify(title, d.seen ? `Camera saw: ${d.seen}` : undefined, "warn");
       }
@@ -261,7 +271,7 @@ export function Kiosk() {
     if (d.skipped) { say("sys", "Not with them. Moving on."); applyStep(d); return; }
     setPhase("idle"); armListen();
   };
-  const shootNow = async () => { if (await cameraOn()) captureDoc(await grab(1280, 0.85)); };
+  const shootNow = async () => { if (await cameraOn()) captureDoc(await grabSharpest(1280, 0.85)); };
 
   // Where a spoken or typed answer goes. The mic closes whenever the screen changes, so the one captured at start is right.
   const onAnswer = (text: string, step: (s: string) => void) =>
@@ -299,7 +309,7 @@ export function Kiosk() {
     rec.onstop = () => {
       mic.getTracks().forEach((t) => t.stop()); source.disconnect();
       levelRef.current?.style.setProperty("--lvl", "0");
-      setEarState("off"); setPhase("idle");
+      setEarState("off"); setPhase((p) => (p === "listening" ? "idle" : p));
       if (!heard) { setQuiet(true); return; }   // nobody spoke: stay calm, send nothing
       if (!shouldSend) return;                   // cancelled (picture tapped, screen changed)
       run("Listening to what was said", async (step) => {
@@ -340,7 +350,9 @@ export function Kiosk() {
 
   // ── camera ──────────────────────────────────────────────────────────────
   const cameraOn = async () => {
-    if (streamRef.current) return true;
+    // Reuse the open camera, unless its picture has stopped (unplugged, or closed by the browser): then open it again.
+    if (streamRef.current?.getVideoTracks().some((t) => t.readyState === "live")) return true;
+    streamRef.current?.getTracks().forEach((t) => t.stop()); streamRef.current = null;
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1920 }, height: { ideal: 1080 } } });
       streamRef.current = s;
@@ -354,6 +366,35 @@ export function Kiosk() {
     c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
     c.toBlob((b) => resolve(b!), "image/jpeg", q);
   });
+  // A hand is never perfectly still: take BURST frames BURST_GAP_MS apart and send the sharpest, so a small
+  // movement at the moment of the photo does not give a blurry card. Sharpness = how strongly neighbouring
+  // pixels differ (edges of printed letters) in the middle of the picture; motion blur smears those edges.
+  const grabSharpest = async (maxW: number, q: number) => {
+    const v = videoRef.current!; const k = Math.min(1, maxW / v.videoWidth);
+    const w = Math.round(v.videoWidth * k), h = Math.round(v.videoHeight * k);
+    const probe = document.createElement("canvas"); probe.width = 320; probe.height = Math.round(320 * h / w);
+    const pg = probe.getContext("2d", { willReadFrequently: true })!;
+    const sharpness = (c: HTMLCanvasElement) => {
+      pg.drawImage(c, 0, 0, probe.width, probe.height);
+      const { data } = pg.getImageData(0, 0, probe.width, probe.height), W = probe.width, H = probe.height;
+      let sum = 0, n = 0;
+      for (let y = Math.round(H * 0.2); y < H * 0.8; y++) for (let x = Math.round(W * 0.15); x < W * 0.85; x++) {
+        const i = (y * W + x) * 4, g = (j: number) => data[j] + data[j + 1] + data[j + 2];
+        const lap = 4 * g(i) - g(i - 4) - g(i + 4) - g(i - W * 4) - g(i + W * 4);
+        sum += lap * lap; n++;
+      }
+      return sum / n;
+    };
+    let best: HTMLCanvasElement | null = null, bestScore = -1;
+    for (let i = 0; i < BURST; i++) {
+      if (i) await new Promise((r) => setTimeout(r, BURST_GAP_MS));
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      c.getContext("2d")!.drawImage(v, 0, 0, w, h);
+      const score = sharpness(c);
+      if (score > bestScore) { best = c; bestScore = score; }
+    }
+    return new Promise<Blob>((resolve) => best!.toBlob((b) => resolve(b!), "image/jpeg", q));
+  };
 
   const scanBlob = (blob: Blob) => run(`Reading the ${pretty(docType)}`, async (step) => {
     setScanning(true);
@@ -375,7 +416,7 @@ export function Kiosk() {
     } finally { setScanning(false); }
   });
 
-  const scanCamera = async () => { if (sid && (await cameraOn())) scanBlob(await grab(1600, 0.9)); };
+  const scanCamera = async () => { if (sid && (await cameraOn())) scanBlob(await grabSharpest(1600, 0.9)); };
 
   const liveness = async () => {
     if (!sid || !(await cameraOn())) return;
@@ -416,19 +457,20 @@ export function Kiosk() {
 
   // Open the mic once Gramsaathi has finished speaking (and the kiosk is free); close it when leaving the Talk screen.
   useEffect(() => {
-    if (!wantListen.current || !handsFree || !canListen || busy) return;
+    if (!wantListen.current || !handsFree || !canListen || busy || quietForVoice({ voice: playState })) return;
     wantListen.current = false;
     startListening();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [listenTick, busy, view, handsFree, apStage]);
+  }, [listenTick, busy, view, handsFree, apStage, playState]);
   useEffect(() => { if (!canListen) ear.current?.stop(false); }, [canListen]);
 
   // Auto-capture (see the constants at the top): a card held still in view is photographed and read by itself.
   // It keeps watching while Gramsaathi speaks, so the family can hold the card up straight away.
   const curDoc = app?.current ?? null;
-  useEffect(() => { needChange.current = false; }, [curDoc]);
   useEffect(() => {
-    if (view !== "apply" || apStage !== "scan" || curDoc === null || !autoShot || !camOn || busy) return;
+    const situation = { scanning: view === "apply" && apStage === "scan" && curDoc !== null, cameraOn: camOn,
+      autoCapture: autoShot, busy, voice: playState, ear: earState, needChange: false };
+    if (!cameraMayShoot(situation)) return;
     const c = document.createElement("canvas"); c.width = 64; c.height = 48;
     const g = c.getContext("2d", { willReadFrequently: true })!;
     const sample = () => {
@@ -448,18 +490,20 @@ export function Kiosk() {
       const f = sample(); if (!f) return;
       if (!prev) { prev = f; return; }
       const move = diff(f, prev); prev = f;
-      if (move > MOTION_DIFF) needChange.current = false;
+      // Changed since the photo that was not recognised? (Compared with that photo, so a card moved while
+      // Gramsaathi was speaking also counts.)
+      if (move > MOTION_DIFF || (shotFrame.current && diff(f, shotFrame.current) > MOTION_DIFF)) needChange.current = false;
       still = move < STILL_DIFF ? still + 1 : 0;
-      const ready = !needChange.current && performance.now() > retryAfter.current && detail(f) >= DETAIL_MIN;
+      const ready = frameMayShoot({ ...situation, needChange: needChange.current }) && detail(f) >= DETAIL_MIN;
       setHold(ready ? Math.min(1, still / STILL_TICKS) : 0);
       if (ready && still >= STILL_TICKS) {
-        window.clearInterval(id); setHold(0);
-        grab(1280, 0.85).then((b) => captureDoc(b, true));
+        window.clearInterval(id); setHold(0); shotFrame.current = f;
+        grabSharpest(1280, 0.85).then((b) => captureDoc(b, true));
       }
     }, TICK_MS);
     return () => { window.clearInterval(id); setHold(0); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, apStage, curDoc, autoShot, camOn, busy]);
+  }, [view, apStage, curDoc, autoShot, camOn, busy, playState, earState]);
   const locked = !sid || busy || !!slip;
   const micLocked = !canListen || busy;
 
@@ -780,9 +824,10 @@ export function Kiosk() {
                           <div aria-hidden className="pointer-events-none absolute inset-[12%] rounded-2xl border-2 border-dashed transition-colors"
                             style={{ borderColor: hold > 0 ? accent : "rgba(255,255,255,0.45)" }} />
                         )}
-                        {camOn && autoShot && hold === 0 && !scanning && !busy && (
+                        {camOn && hold === 0 && !scanning && !busy && (
                           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/40 px-4 py-2 text-sm text-white/90">
-                            Hold the card inside the box for a moment. It is read by itself. No card? Say so.
+                            {autoShot ? "Hold the card inside the box for a moment. It is read by itself."
+                              : "Hold the card inside the box, then press the green button."} No card? Say so.
                           </div>
                         )}
                         {hold > 0 && !scanning && (
@@ -794,8 +839,13 @@ export function Kiosk() {
                         {scanning && <div className="pointer-events-none absolute inset-0"><Scanner color1={accent} color2={ACCENT_SOFT} opacity={0.55} /></div>}
                       </div>
                     </ElectricBorder>
-                    <div className="mt-4 flex flex-wrap items-center gap-3 px-1">
-                      <Button size="lg" variant="outline" className="rounded-full" onClick={shootNow} disabled={busy || !cur}><Icon icon={ScanIcon} /> Take photo now</Button>
+                    {/* The main way to scan: one big green button, labelled in the family's language too. */}
+                    <button type="button" onClick={shootNow} disabled={busy || !cur}
+                      className="mt-4 flex h-16 w-full items-center justify-center gap-3 rounded-full bg-green-600 text-lg font-semibold text-white shadow-lg transition-colors hover:bg-green-700 active:bg-green-800 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-green-400/60 disabled:cursor-not-allowed disabled:bg-green-600/40">
+                      <Icon icon={ScanIcon} size={26} />
+                      {SCAN_WORD[lang] ? <span>{SCAN_WORD[lang]} <span className="font-normal opacity-85">· Scan</span></span> : "Scan"}
+                    </button>
+                    <div className="mt-3 flex flex-wrap items-center gap-3 px-1">
                       <Button size="lg" variant="outline" className="rounded-full" onClick={() => fileRef.current?.click()} disabled={busy || !cur}><Icon icon={FileUploadIcon} /> Upload photo</Button>
                       <button type="button" role="switch" aria-checked={autoShot} onClick={() => setAutoShot((a) => !a)}
                         className="ml-auto flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">

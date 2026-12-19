@@ -65,7 +65,9 @@ export type ApplyStep = Partial<ApplyState> & {
   say: string; audio_b64?: string | null;
   matched?: boolean;                      // /apply/start
   accepted?: boolean | null; seen?: string; tries?: number;   // /apply/scan, /apply/skip
-  reason?: "wrong_document" | "unreadable" | "not_owner" | "nothing";  // why a scan was refused ("nothing": auto shot with no document made out)
+  // why a scan was refused ("nothing": auto shot with no document made out; "mismatch": the card's gender or age
+  // does not fit what the visitor said in the conversation)
+  reason?: "wrong_document" | "unreadable" | "not_owner" | "nothing" | "mismatch";
   warning?: string | null;                                    // accepted, but something to fix before applying
   extracted?: { name?: string; dob?: string };
   returning_user?: { returning?: boolean; filled_from_aadhaar?: Facts } | null;

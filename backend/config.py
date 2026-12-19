@@ -50,9 +50,19 @@ USER_KEY_SALT = os.getenv("USER_KEY_SALT", "")
 
 # ── Phone agent: "Call me" button (routes/voice_agent.py). Same names as the Hackoverflow project. ──
 # The agent's tools are a separate app: mcp_server/ (deploy it on its own server).
-ELEVENLABS_API_KEY    = os.getenv("ELEVENLABS_API_KEY", "")
-AGENT_ID              = os.getenv("AGENT_ID") or os.getenv("ELEVENLABS_AGENT_ID", "")
-AGENT_PHONE_NUMBER_ID = os.getenv("AGENT_PHONE_NUMBER_ID") or os.getenv("ELEVENLABS_PHONE_NUMBER_ID", "")
+# Any of these three left empty here is taken from mcp_server/.env (when that app sits next to this one),
+# so the ElevenLabs settings can be kept in one place.
+from dotenv import dotenv_values
+_mcp_env = dotenv_values(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp_server", ".env"))
+
+
+def _eleven(name: str, alt: str = "") -> str:
+    return (os.getenv(name) or (os.getenv(alt) if alt else "") or _mcp_env.get(name) or "").strip()
+
+
+ELEVENLABS_API_KEY    = _eleven("ELEVENLABS_API_KEY")
+AGENT_ID              = _eleven("AGENT_ID", "ELEVENLABS_AGENT_ID")
+AGENT_PHONE_NUMBER_ID = _eleven("AGENT_PHONE_NUMBER_ID", "ELEVENLABS_PHONE_NUMBER_ID")
 # If set, "Call me" always rings this number instead of asking for one (demo / Twilio trial: verified number).
 CALL_TO_NUMBER        = os.getenv("CALL_TO_NUMBER", "")
 

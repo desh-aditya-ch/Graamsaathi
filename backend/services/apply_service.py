@@ -47,10 +47,14 @@ def offer(candidates: list, language: str) -> str:
     """Read out the schemes the family may get and ask which one to apply for."""
     lang_name = LANG_NAMES.get(language, "English")
     names = [c["name"] for c in candidates[:6]]
+    from services.translate import to_lang          # names already written in the family's script (cached)
+    local = to_lang(names, language)
+    names = [local.get(n, n) for n in names]
     prompt = f"""{PERSONA.format(lang_name=lang_name)}
 You are Gramsaathi, a kind helper at a village welfare kiosk, speaking {lang_name} aloud.
 The rules engine found these schemes the family may get: {json.dumps(names, ensure_ascii=False)}
-Say, in simple spoken {lang_name} only, that they may get these (say each name the way people call it locally),
+Say, in simple spoken {lang_name} only, that they may get these. Use exactly these names, written in the {lang_name}
+script as given; never switch to English letters,
 then ask which one they would like to apply for now. At most 3 short sentences, no lists, no digits.
 Return ONLY JSON: {{"say": "..."}}"""
     return _ask(prompt, 400).get("say") or "Which scheme would you like to apply for?"
@@ -79,8 +83,8 @@ Return ONLY JSON, writing "understood" first and choosing scheme_id to match it:
   "scheme_id": "<id from the list whose purpose matches 'understood', or null>",
   "say": "<if chosen: one short sentence confirming the scheme and that you will now look at their documents one by one.
            if null: one short sentence asking again which scheme, naming two or three from the list>",
-  "doc_prompts": {{"<document id of the chosen scheme>": "<one short sentence asking them to hold that document up to the camera,
-                    naming it the way villagers call it>"}}
+  "doc_prompts": {{"<document id of the chosen scheme>": "<one short sentence asking them to take out that document, naming it the way villagers
+                    call it; do not mention the camera or any button (the kiosk adds that)>"}}
 }}"""
     data = _ask(prompt)
     ids = {c["id"] for c in candidates}

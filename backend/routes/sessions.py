@@ -49,9 +49,28 @@ def answers_given(conv: list) -> int:
     return sum(1 for m in conv if m["role"] == "user" and not str(m["content"]).startswith("("))
 
 
+_voice_cache: dict = {}        # (language, text) -> base64 WAV; prompts like "show your Aadhaar" repeat a lot
+
+
 def _b64_audio(text: str, lang: str):
-    audio = tts.synthesize(text, lang) if text else None
-    return base64.b64encode(audio).decode() if audio else None
+    if not text:
+        return None
+    hit = _voice_cache.get((lang, text))
+    if hit:
+        return hit
+    audio = tts.synthesize(text, lang)
+    out = base64.b64encode(audio).decode() if audio else None
+    if out:
+        if len(_voice_cache) > 300:
+            _voice_cache.pop(next(iter(_voice_cache)))
+        _voice_cache[(lang, text)] = out
+    return out
+
+
+def warm_voices(texts: list, lang: str):
+    """Voice these in the background now, so they play at once when needed later."""
+    import threading
+    threading.Thread(target=lambda: [_b64_audio(t, lang) for t in texts], daemon=True).start()
 
 
 # First thing a new visitor hears: fixed per language, so "Start" needs no Claude call. Asks gender first.
