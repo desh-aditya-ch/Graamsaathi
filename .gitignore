@@ -1,0 +1,17 @@
+# Gramsaathi monorepo. backend/ and frontend/ have their own .gitignore too.
+
+# Secrets: never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Editors / OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
+~$*

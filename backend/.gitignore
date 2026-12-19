@@ -1,0 +1,39 @@
+# ── Secrets (API keys, Mongo password, MQTT password) ──
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# ── Logs, local data, generated files ──
+*.log
+*.sqlite
+*.sqlite3
+*.db
+slips/
+uploads/
+tmp/
+
+# ── Visitor recordings / scanned ID photos (personal data, never commit) ──
+*.wav
+*.mp3
+*.webm
+captures/
+scans/
+
+# ── Editors / OS ──
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini

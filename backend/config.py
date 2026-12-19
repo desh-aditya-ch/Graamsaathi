@@ -1,0 +1,49 @@
+import os
+from dotenv import load_dotenv
+
+# Secrets live in backend/.env (git-ignored). See .env.example.
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+
+# ── API Keys ─────────────────────────────────────────────────────────────────
+SARVAM_KEY    = os.getenv("SARVAM_KEY", "")
+ANTHROPIC_KEY = os.getenv("ANTHROPIC_KEY", "")
+GROQ_KEY      = os.getenv("GROQ_KEY", "")
+
+# ── MongoDB ───────────────────────────────────────────────────────────────────
+MONGO_URI = os.getenv("MONGO_URI", "")
+DB_NAME   = os.getenv("DB_NAME", "munshi_box")
+
+# ── MQTT ──────────────────────────────────────────────────────────────────────
+MQTT_HOST = os.getenv("MQTT_HOST", "")
+MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
+MQTT_USER = os.getenv("MQTT_USER", "")
+MQTT_PASS = os.getenv("MQTT_PASS", "")
+
+# ── Voice (Sarvam bulbul:v3) ─────────────────────────────────────────────────
+# One young Indian woman's voice for every language, so Gramsaathi sounds like the same person.
+# Other female voices: ritu, neha, pooja, simran, kavya, ishita, shreya, roopa, tanya, shruti, suhani, kavitha, rupali
+TTS_VOICE = "priya"
+TTS_PACE  = 1.0          # 0.5-2.0; lower for elderly visitors
+
+# ── Audio ─────────────────────────────────────────────────────────────────────
+SAMPLE_RATE  = 16000
+RECORD_SECS  = 4
+SESSION_TTL  = 600
+
+# ── Scheme DB ─────────────────────────────────────────────────────────────────
+SCHEME_STALE_DAYS    = 90
+REMINDER_DAYS        = 15
+PHONE_RETENTION_DAYS = 90
+
+# ── Flask ─────────────────────────────────────────────────────────────────────
+SECRET_KEY = os.getenv("SECRET_KEY", "")
+DEBUG      = os.getenv("DEBUG", "true").lower() == "true"
+PORT       = int(os.getenv("PORT", "5000"))
+
+# ── WhatsApp (Twilio) — leave blank to use QR / wa.me link only ──────────────
+TWILIO_SID   = os.getenv("TWILIO_SID", "")
+TWILIO_TOKEN = os.getenv("TWILIO_TOKEN", "")
+TWILIO_FROM  = os.getenv("TWILIO_FROM", "")   # Twilio sandbox number
+
+# ── Returning-user key salt (hash of aadhaar_last4 + dob, never stored raw) ──
+USER_KEY_SALT = os.getenv("USER_KEY_SALT", "")
