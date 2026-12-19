@@ -16,6 +16,10 @@ import config
 bp = Blueprint("voice_agent", __name__)
 
 LANGS = {"en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "mr-IN": "Marathi"}
+# ElevenLabs language codes. The call is switched to the chosen language with a conversation override, so
+# speech recognition, the voice and the reply language all start in it. Each one must be the agent's default
+# language or one of its additional languages in ElevenLabs.
+EL_LANG = {"en-IN": "en", "hi-IN": "hi", "te-IN": "te", "ta-IN": "ta", "kn-IN": "kn", "mr-IN": "mr"}
 
 # The agent's first message is "{{greeting}}": the call opens in the language the visitor picked.
 GREETINGS = {
@@ -87,25 +91,37 @@ def call_me():
         _last_call[phone] = now
         _recent.append(now)
 
-    try:
-        r = requests.post(
-            "https://api.elevenlabs.io/v1/convai/twilio/outbound-call",
-            headers={"xi-api-key": config.ELEVENLABS_API_KEY, "Content-Type": "application/json"},
-            json={"agent_id": config.AGENT_ID,
-                  "agent_phone_number_id": config.AGENT_PHONE_NUMBER_ID,
-                  "to_number": phone,
-                  "conversation_initiation_client_data": {"dynamic_variables": {
-                      "user_name": name, "preferred_language": LANGS[lang], "language_code": lang,
-                      "greeting": greeting}}},
-            timeout=20,
-        )
-        out = r.json() if r.content else {}
-    except (requests.RequestException, ValueError) as e:
-        print(f"[call] ElevenLabs unreachable: {e}", flush=True)
-        return jsonify({"error": "Could not start the call. Please try again."}), 502
+    variables = {"user_name": name, "preferred_language": LANGS[lang], "language_code": lang, "greeting": greeting}
+    # Best first: language + first message overridden. If the agent does not allow an override (Security tab),
+    # ElevenLabs refuses before dialling, so fall back step by step; the call is never placed twice.
+    attempts = [{"agent": {"language": EL_LANG[lang], "first_message": greeting}},
+                {"agent": {"language": EL_LANG[lang]}},
+                None]
     masked = phone[:3] + "XXXXXX" + phone[-4:]
+    for override in attempts:
+        client_data = {"dynamic_variables": variables}
+        if override:
+            client_data["conversation_config_override"] = override
+        try:
+            r = requests.post(
+                "https://api.elevenlabs.io/v1/convai/twilio/outbound-call",
+                headers={"xi-api-key": config.ELEVENLABS_API_KEY, "Content-Type": "application/json"},
+                json={"agent_id": config.AGENT_ID,
+                      "agent_phone_number_id": config.AGENT_PHONE_NUMBER_ID,
+                      "to_number": phone,
+                      "conversation_initiation_client_data": client_data},
+                timeout=20,
+            )
+            out = r.json() if r.content else {}
+        except (requests.RequestException, ValueError) as e:
+            print(f"[call] ElevenLabs unreachable: {e}", flush=True)
+            return jsonify({"error": "Could not start the call. Please try again."}), 502
+        refused = (not r.ok or out.get("success") is False) and "override" in str(out).lower() and not out.get("conversation_id")
+        if not refused:
+            break
+        print(f"[call] override {override} not allowed by the agent; trying without it: {str(out)[:200]}", flush=True)
     if not r.ok or out.get("success") is False:
         print(f"[call] {masked} failed {r.status_code}: {str(out)[:300]}", flush=True)
         return jsonify({"error": "Could not start the call. Please try again."}), 502
-    print(f"[call] {masked} started {out.get('conversation_id')}", flush=True)
+    print(f"[call] {masked} started {out.get('conversation_id')} in {LANGS[lang]}", flush=True)
     return jsonify({"ok": True, "conversation_id": out.get("conversation_id")})
