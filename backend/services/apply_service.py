@@ -8,7 +8,7 @@ import base64
 import json
 import re
 
-from services.claude_service import _client, _parse_json, LANG_NAMES, PERSONA
+from services.claude_service import _client, _parse_json, LANG_NAMES, PERSONA, fix_address
 from services.ocr_service import _resize_if_needed
 from services import doc_checks
 
@@ -23,11 +23,11 @@ DOC_LABELS = {
     "caste_certificate": "caste certificate", "income_certificate": "income certificate",
     "school_id_card": "school ID card", "residence_proof": "residence proof",
     "shg_passbook": "self-help group passbook", "marriage_invitation": "marriage invitation card",
-    "pan_card": "PAN card",
+    "pan_card": "PAN card", "birth_certificate": "child's birth certificate",
 }
 
 # These belong to someone else in the family, so their name is not compared with the applicant's.
-NOT_APPLICANT = {"spouse_death_certificate", "school_id_card", "marriage_invitation"}
+NOT_APPLICANT = {"spouse_death_certificate", "school_id_card", "marriage_invitation", "birth_certificate"}
 
 
 def label(doc_id: str) -> str:
@@ -40,7 +40,16 @@ def _ask(prompt: str, max_tokens: int = 900, content=None) -> dict:
     text = resp.content[0].text.strip()
     # Never log a full ID number (Aadhaar, account): 8+ digits become [number].
     print(f"[apply] {re.sub(r'(?:[0-9X][ -]?){8,}', '[number] ', text[:400])!r}", flush=True)
-    return _parse_json(text)
+    data = _parse_json(text)
+    # These replies are written without the visitor's gender, so no anna/akka at all (the model guessed it wrong).
+    if isinstance(data, dict):           # spoken lines only; never touch names read off a card
+        if isinstance(data.get("say"), str):
+            data["say"] = fix_address(data["say"])
+        if isinstance(data.get("doc_prompts"), dict):
+            data["doc_prompts"] = {k: fix_address(v) for k, v in data["doc_prompts"].items()}
+        if isinstance(data.get("steps"), list):
+            data["steps"] = [fix_address(x) for x in data["steps"]]
+    return data
 
 
 def offer(candidates: list, language: str) -> str:
@@ -50,11 +59,13 @@ def offer(candidates: list, language: str) -> str:
     from services.translate import to_lang          # names already written in the family's script (cached)
     local = to_lang(names, language)
     names = [local.get(n, n) for n in names]
+    script = ("Speak simple Indian English only, no other language. Use exactly these names as given,"
+              if lang_name == "English" else
+              f"Use exactly these names, written in the {lang_name} script as given; never switch to English letters,")
     prompt = f"""{PERSONA.format(lang_name=lang_name)}
 You are Gramsaathi, a kind helper at a village welfare kiosk, speaking {lang_name} aloud.
 The rules engine found these schemes the family may get: {json.dumps(names, ensure_ascii=False)}
-Say, in simple spoken {lang_name} only, that they may get these. Use exactly these names, written in the {lang_name}
-script as given; never switch to English letters,
+Say, in simple spoken {lang_name} only, that they may get these. {script}
 then ask which one they would like to apply for now. At most 3 short sentences, no lists, no digits.
 Return ONLY JSON: {{"say": "..."}}"""
     return _ask(prompt, 400).get("say") or "Which scheme would you like to apply for?"
@@ -170,7 +181,8 @@ def says_dont_have(text: str, doc_label: str) -> bool:
     """Did the visitor say they do not have the document? (Used when no simple word like "no" matched.)"""
     resp = _client.messages.create(model=MODEL, max_tokens=10, messages=[{"role": "user", "content":
         f'A welfare kiosk asked a villager to show their {doc_label}. They said (any Indian language): "{text}"\n'
-        "Do they mean they do not have it, lost it, or want to skip it? Answer only yes or no."}])
+        "Do they clearly say they do not have it, lost it, or want to skip it? If they are unsure, asking to wait, "
+        "saying they will show it, or saying something unrelated, answer no. Answer only yes or no."}])
     return resp.content[0].text.strip().lower().startswith("yes")
 
 def explain_outcome(scheme: dict, scanned: dict, missing: list, mismatches: list, language: str) -> dict:

@@ -83,13 +83,13 @@ def offline_export():
 @bp.post("/seed")
 @require_role()
 def seed_schemes():
-    """Load initial schemes from data/schemes.json + schemes_ap_telangana.json."""
+    """Load schemes from the data/*.json files. Existing ids are left as they are."""
     import json, os
     base  = os.path.join(os.path.dirname(__file__), "..", "data")
-    files = ["schemes.json", "schemes_ap_telangana.json"]
+    files = ["schemes.json", "schemes_ap_telangana.json", "schemes_more.json"]
     all_data = []
     for fname in files:
-        with open(os.path.join(base, fname)) as f:
+        with open(os.path.join(base, fname), encoding="utf-8") as f:
             all_data.extend(json.load(f))
     inserted = 0
     for s in all_data:

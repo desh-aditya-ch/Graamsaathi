@@ -32,7 +32,7 @@ ACCEPTS = {
 }
 
 # Documents of another family member: checked for a family link, not for the applicant's own name.
-FAMILY_DOCS = {"school_id_card", "spouse_death_certificate", "marriage_invitation"}
+FAMILY_DOCS = {"school_id_card", "spouse_death_certificate", "marriage_invitation", "birth_certificate"}
 
 # Too common to prove two people are related.
 COMMON = {"kumar", "kumari", "devi", "rao", "reddy", "naidu", "sharma", "singh", "babu", "lakshmi", "laxmi", "sri", "shri",

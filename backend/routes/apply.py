@@ -68,6 +68,7 @@ def _advance(sid: str, app: dict, lang: str, lead: str = "") -> dict:
         say = app["result"]["say"]
     else:
         say = f"{lead} {app['docs'][nxt]['prompt']}".strip()
+    app["last_say"] = say
     sessions.update_one({"session_id": sid}, {"$set": {"apply": app}})
     return {**_public(app), "say": say, "audio_b64": _b64_audio(say, lang)}
 
@@ -195,6 +196,7 @@ def scan(sid: str):
     def reject(reason: str, say: str, seen: str):
         say = with_press(say, lang)
         doc["tries"] = doc.get("tries", 0) + 1
+        app["last_say"] = say                      # so the mic hearing this back is not taken as the family's answer
         sessions.update_one({"session_id": sid}, {"$set": {"apply": app}})
         return jsonify({**_public(app), "accepted": False, "reason": reason, "seen": seen, "tries": doc["tries"],
                         "say": say, "audio_b64": _b64_audio(say, lang)})
@@ -350,6 +352,10 @@ def skip(sid: str):
     return jsonify({**_advance(sid, app, session.get("language", "en-IN")), "accepted": None})
 
 
+def _words(t: str) -> list:
+    return [w for w in re.findall(r"[\w\u0900-\u0DFF']+", str(t).lower()) if w]
+
+
 # Ways of saying "I don't have it" (or plain "no") in each kiosk language, as speech-to-text writes them.
 DONT_HAVE = re.compile(
     r"don'?t have|do not have|not with me|i lost|haven'?t got|\bno\b|\bnope\b|skip|"
@@ -372,8 +378,13 @@ def answer(sid: str):
     lang = session.get("language", "en-IN")
     if not text:
         return jsonify({**_public(app), "skipped": False, "say": "", "audio_b64": None})
-    dont = bool(DONT_HAVE.search(text))
-    if not dont:
+    words = _words(text)
+    # The mic can pick up Gramsaathi's own voice (the prompt, a "show it again" line): never treat that as an answer.
+    heard = _words(" ".join([app.get("last_say") or "", app["docs"][app["current"]].get("prompt") or ""]))
+    echo = bool(words) and sum(w in heard for w in words) / len(words) >= 0.5
+    # "I don't have it" is a short answer. A long sentence that merely contains "no" / "ledu" is not.
+    dont = not echo and len(words) <= 8 and bool(DONT_HAVE.search(text))
+    if not dont and not echo and len(words) <= 8:
         try:
             dont = apply_service.says_dont_have(text, app["docs"][app["current"]]["label"])
         except Exception as e:

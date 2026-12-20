@@ -124,7 +124,12 @@ def _state_ok(scheme: dict, facts: dict) -> bool:
     return st == "all" or not facts.get("state") or str(facts["state"]).lower() == str(st).lower()
 
 
+MAX_CHECK = 6   # "confirm at the office" entries on a slip: the closest matches only, so 50+ schemes don't flood it
+
+
 def evaluate_all(schemes: list[dict], facts: dict) -> list[dict]:
-    """Evaluate every scheme and return only likely + check_at_office."""
-    results = [evaluate(s, facts) for s in schemes]
-    return [r for r in results if r["result"] != "does_not_apply"]
+    """Likely schemes (all) + the closest check_at_office ones (at least one condition met, best first)."""
+    report = evaluate_report(schemes, facts)
+    likely = [r for r in report if r["result"] == "likely"]
+    check = [r for r in report if r["result"] == "check_at_office" and r["match_pct"] > 0][:MAX_CHECK]
+    return likely + check

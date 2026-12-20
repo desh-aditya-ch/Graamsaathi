@@ -1,0 +1,183 @@
+[
+  {"id": "pmay_g", "name": "PM Awas Yojana - Gramin (house)", "name_hi": "प्रधानमंत्री आवास योजना - ग्रामीण (पक्का घर)", "name_te": "ప్రధానమంత్రి ఆవాస్ యోజన - గ్రామీణ (పక్కా ఇల్లు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "About Rs 1.2 lakh (plains) to build a pucca house, paid in instalments",
+   "conditions": [{"field": "rural_household", "op": "is", "value": true}, {"field": "has_pucca_house", "op": "is", "value": false}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bpl_card", "bank_passbook", "residence_proof"], "apply_at": "gram panchayat / block office", "source_url": "https://pmayg.nic.in", "last_verified": "2026-12-20"},
+
+  {"id": "pmay_u", "name": "PM Awas Yojana - Urban 2.0 (house)", "name_hi": "प्रधानमंत्री आवास योजना - शहरी 2.0 (पक्का घर)", "name_te": "ప్రధానమంత్రి ఆవాస్ యోజన - పట్టణ 2.0 (పక్కా ఇల్లు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Help of about Rs 2.5 lakh to build or buy a pucca house in a town",
+   "conditions": [{"field": "rural_household", "op": "is", "value": false}, {"field": "has_pucca_house", "op": "is", "value": false}, {"field": "annual_income", "op": "lte", "value": 900000}],
+   "documents": ["aadhaar", "income_certificate", "bank_passbook", "residence_proof"], "apply_at": "municipal office / ward office", "source_url": "https://pmay-urban.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pm_kisan", "name": "PM Kisan Samman Nidhi", "name_hi": "पीएम किसान सम्मान निधि", "name_te": "పీఎం కిసాన్ సమ్మాన్ నిధి",
+   "level": "central", "state": "all", "benefit_amount_monthly": 500, "benefit_note": "Rs 6,000 a year in three instalments to the bank account",
+   "conditions": [{"field": "is_farmer", "op": "is", "value": true}, {"field": "land_acres", "op": "gt", "value": 0}],
+   "documents": ["aadhaar", "land_record", "bank_passbook"], "apply_at": "agriculture office / Common Service Centre", "source_url": "https://pmkisan.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "kcc", "name": "Kisan Credit Card (cheap crop loan)", "name_hi": "किसान क्रेडिट कार्ड (सस्ता फ़सल कर्ज़)", "name_te": "కిసాన్ క్రెడిట్ కార్డు (తక్కువ వడ్డీ పంట రుణం)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Crop loan at low interest (about 4% when repaid on time)",
+   "conditions": [{"field": "is_farmer", "op": "is", "value": true}],
+   "documents": ["aadhaar", "land_record", "bank_passbook"], "apply_at": "any bank branch / cooperative bank", "source_url": "https://www.myscheme.gov.in/schemes/kcc", "last_verified": "2026-12-20"},
+
+  {"id": "pm_kmy", "name": "PM Kisan Maandhan (farmer pension)", "name_hi": "पीएम किसान मानधन (किसान पेंशन)", "name_te": "పీఎం కిసాన్ మాన్‌ధన్ (రైతు పెన్షన్)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Small monthly saving now, Rs 3,000 pension a month after age 60",
+   "conditions": [{"field": "is_farmer", "op": "is", "value": true}, {"field": "age", "op": "between", "value": [18, 40]}, {"field": "land_acres", "op": "lte", "value": 5}],
+   "documents": ["aadhaar", "land_record", "bank_passbook"], "apply_at": "Common Service Centre", "source_url": "https://maandhan.in", "last_verified": "2026-12-20"},
+
+  {"id": "pm_sym", "name": "PM Shram Yogi Maandhan (worker pension)", "name_hi": "पीएम श्रम योगी मानधन (मज़दूर पेंशन)", "name_te": "పీఎం శ్రమ యోగి మాన్‌ధన్ (కూలీ పెన్షన్)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Small monthly saving now, Rs 3,000 pension a month after age 60",
+   "conditions": [{"field": "occupation", "op": "in", "value": ["daily_wage", "farm_labourer", "construction_worker", "street_vendor", "artisan", "weaver", "fisher", "homemaker", "self_employed"]},
+                  {"field": "age", "op": "between", "value": [18, 40]}, {"field": "annual_income", "op": "lte", "value": 180000}],
+   "documents": ["aadhaar", "bank_passbook"], "apply_at": "Common Service Centre", "source_url": "https://maandhan.in", "last_verified": "2026-12-20"},
+
+  {"id": "apy", "name": "Atal Pension Yojana", "name_hi": "अटल पेंशन योजना", "name_te": "అటల్ పెన్షన్ యోజన",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Small monthly saving now, Rs 1,000 to 5,000 pension a month after age 60",
+   "conditions": [{"field": "age", "op": "between", "value": [18, 40]}, {"field": "bank_linked_to_aadhaar", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bank_passbook"], "apply_at": "your bank branch / post office", "source_url": "https://www.npscra.nsdl.co.in/scheme-details.php", "last_verified": "2026-12-20"},
+
+  {"id": "pmjjby", "name": "PM Jeevan Jyoti Bima (life insurance)", "name_hi": "पीएम जीवन ज्योति बीमा (जीवन बीमा)", "name_te": "పీఎం జీవన్ జ్యోతి బీమా (జీవిత బీమా)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Rs 2 lakh life cover for Rs 436 a year from the bank account",
+   "conditions": [{"field": "age", "op": "between", "value": [18, 50]}, {"field": "bank_linked_to_aadhaar", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bank_passbook"], "apply_at": "your bank branch / post office", "source_url": "https://jansuraksha.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pmsby", "name": "PM Suraksha Bima (accident insurance)", "name_hi": "पीएम सुरक्षा बीमा (दुर्घटना बीमा)", "name_te": "పీఎం సురక్ష బీమా (ప్రమాద బీమా)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Rs 2 lakh accident cover for Rs 20 a year from the bank account",
+   "conditions": [{"field": "age", "op": "between", "value": [18, 70]}, {"field": "bank_linked_to_aadhaar", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bank_passbook"], "apply_at": "your bank branch / post office", "source_url": "https://jansuraksha.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pm_svanidhi", "name": "PM SVANidhi (street vendor loan)", "name_hi": "पीएम स्वनिधि (रेहड़ी-पटरी वालों का कर्ज़)", "name_te": "పీఎం స్వనిధి (వీధి వ్యాపారుల రుణం)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Working loan in steps (Rs 15,000, then 25,000, then 50,000) with interest help",
+   "conditions": [{"field": "occupation", "op": "is", "value": "street_vendor"}],
+   "documents": ["aadhaar", "bank_passbook", "residence_proof"], "apply_at": "municipal office / Common Service Centre", "source_url": "https://pmsvanidhi.mohua.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pm_vishwakarma", "name": "PM Vishwakarma (artisans and craftspeople)", "name_hi": "पीएम विश्वकर्मा (कारीगर)", "name_te": "పీఎం విశ్వకర్మ (చేతివృత్తుల వారు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Training with Rs 500 a day, Rs 15,000 for tools, and a cheap loan up to Rs 3 lakh",
+   "conditions": [{"field": "occupation", "op": "in", "value": ["artisan", "weaver"]}, {"field": "age", "op": "gte", "value": 18}],
+   "documents": ["aadhaar", "ration_card", "bank_passbook"], "apply_at": "Common Service Centre", "source_url": "https://pmvishwakarma.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pmegp", "name": "PMEGP (loan to start a small business)", "name_hi": "पीएमईजीपी (छोटा काम शुरू करने का कर्ज़)", "name_te": "పీఎంఈజీపీ (చిన్న వ్యాపారం మొదలుపెట్టే రుణం)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Bank loan for a new small business with 15 to 35% of it not to be repaid",
+   "conditions": [{"field": "occupation", "op": "in", "value": ["unemployed", "self_employed", "artisan", "weaver"]}, {"field": "age", "op": "gte", "value": 18}],
+   "documents": ["aadhaar", "caste_certificate", "residence_proof", "bank_passbook"], "apply_at": "District Industries Centre / KVIC office", "source_url": "https://www.kviconline.gov.in/pmegpeportal", "last_verified": "2026-12-20"},
+
+  {"id": "ddu_gky", "name": "DDU-GKY (free job training for village youth)", "name_hi": "डीडीयू-जीकेवाई (गाँव के युवाओं को मुफ़्त नौकरी प्रशिक्षण)", "name_te": "డీడీయూ-జీకేవై (గ్రామ యువతకు ఉచిత ఉద్యోగ శిక్షణ)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Free skill training with stay and food, then help to get a job",
+   "conditions": [{"field": "age", "op": "between", "value": [15, 35]}, {"field": "rural_household", "op": "is", "value": true}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bpl_card", "age_proof"], "apply_at": "block office / Mandal Mahila Samakhya", "source_url": "https://ddugky.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "bocw", "name": "Construction Workers Welfare Board", "name_hi": "भवन निर्माण मज़दूर कल्याण बोर्ड", "name_te": "భవన నిర్మాణ కార్మికుల సంక్షేమ బోర్డు",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "After registering: help for children's studies, marriage, delivery, accident and pension",
+   "conditions": [{"field": "occupation", "op": "is", "value": "construction_worker"}, {"field": "age", "op": "between", "value": [18, 60]}],
+   "documents": ["aadhaar", "age_proof", "bank_passbook"], "apply_at": "labour office / Common Service Centre", "source_url": "https://labour.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pmmsy", "name": "PM Matsya Sampada (fishermen)", "name_hi": "पीएम मत्स्य संपदा (मछुआरे)", "name_te": "పీఎం మత్స్య సంపద (మత్స్యకారులు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Insurance, help to buy boats and nets, and money during the fishing ban",
+   "conditions": [{"field": "occupation", "op": "is", "value": "fisher"}],
+   "documents": ["aadhaar", "bank_passbook", "residence_proof"], "apply_at": "fisheries office", "source_url": "https://pmmsy.dof.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "jsy", "name": "Janani Suraksha Yojana (safe delivery)", "name_hi": "जननी सुरक्षा योजना (सुरक्षित प्रसव)", "name_te": "జనని సురక్ష యోజన (సురక్షిత ప్రసవం)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Rs 1,400 (village) or Rs 1,000 (town) for delivery in a government hospital",
+   "conditions": [{"field": "gender", "op": "is", "value": "female"}, {"field": "is_pregnant_or_nursing", "op": "is", "value": true}, {"field": "age", "op": "between", "value": [18, 45]}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "mch_card", "bpl_card", "bank_passbook"], "apply_at": "ASHA worker / government hospital", "source_url": "https://nhm.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "sukanya", "name": "Sukanya Samriddhi (savings for a daughter)", "name_hi": "सुकन्या समृद्धि (बेटी के लिए बचत)", "name_te": "సుకన్య సమృద్ధి (ఆడపిల్ల కోసం పొదుపు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "High-interest, tax-free savings account for a girl under 10 (from Rs 250 a year)",
+   "conditions": [{"field": "has_girl_child", "op": "is", "value": true}],
+   "documents": ["aadhaar", "birth_certificate", "residence_proof"], "apply_at": "post office / bank branch", "source_url": "https://www.indiapost.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "nfbs", "name": "National Family Benefit (death of earning member)", "name_hi": "राष्ट्रीय परिवार लाभ (कमाने वाले की मृत्यु पर)", "name_te": "జాతీయ కుటుంబ ప్రయోజనం (సంపాదించే వ్యక్తి మరణిస్తే)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "One-time Rs 20,000 when the main earner aged 18 to 59 dies",
+   "conditions": [{"field": "marital_status", "op": "is", "value": "widowed"}, {"field": "age", "op": "between", "value": [18, 59]}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "spouse_death_certificate", "bpl_card", "bank_passbook"], "apply_at": "tahsildar / block office", "source_url": "https://nsap.nic.in", "last_verified": "2026-12-20"},
+
+  {"id": "post_matric_scst", "name": "Post-Matric Scholarship (SC / ST students)", "name_hi": "पोस्ट-मैट्रिक छात्रवृत्ति (एससी / एसटी छात्र)", "name_te": "పోస్ట్-మెట్రిక్ ఉపకార వేతనం (ఎస్సీ / ఎస్టీ విద్యార్థులు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "College / class 11-12 fees paid and a monthly allowance",
+   "conditions": [{"field": "occupation", "op": "is", "value": "student"}, {"field": "caste_category", "op": "in", "value": ["SC", "ST"]}, {"field": "annual_income", "op": "lte", "value": 250000}],
+   "documents": ["aadhaar", "caste_certificate", "income_certificate", "school_id_card", "bank_passbook"], "apply_at": "college / National Scholarship Portal", "source_url": "https://scholarships.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "pm_yasasvi", "name": "PM YASASVI Scholarship (OBC students)", "name_hi": "पीएम यशस्वी छात्रवृत्ति (ओबीसी छात्र)", "name_te": "పీఎం యశస్వి ఉపకార వేతనం (బీసీ విద్యార్థులు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Scholarship for school and college studies",
+   "conditions": [{"field": "occupation", "op": "is", "value": "student"}, {"field": "caste_category", "op": "is", "value": "OBC"}, {"field": "annual_income", "op": "lte", "value": 250000}],
+   "documents": ["aadhaar", "caste_certificate", "income_certificate", "school_id_card", "bank_passbook"], "apply_at": "school or college / National Scholarship Portal", "source_url": "https://scholarships.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "adip", "name": "ADIP (free aids for disabled people)", "name_hi": "एडिप (विकलांगों को मुफ़्त सहायक उपकरण)", "name_te": "ఏడిప్ (వికలాంగులకు ఉచిత ఉపకరణాలు)",
+   "level": "central", "state": "all", "benefit_amount_monthly": 0, "benefit_note": "Free wheelchair, tricycle, hearing aid or other aid",
+   "conditions": [{"field": "disability", "op": "is", "value": true}, {"field": "disability_pct", "op": "gte", "value": 40}, {"field": "annual_income", "op": "lte", "value": 270000}],
+   "documents": ["aadhaar", "disability_certificate", "income_certificate"], "apply_at": "district disability office / ALIMCO camp", "source_url": "https://alimco.in", "last_verified": "2026-12-20"},
+
+  {"id": "ap_annadata_sukhibhava", "name": "Annadata Sukhibhava (AP farmers)", "name_hi": "अन्नदाता सुखीभव (आंध्र प्रदेश किसान)", "name_te": "అన్నదాత సుఖీభవ (ఆంధ్ర ప్రదేశ్ రైతులు)",
+   "level": "state", "state": "Andhra Pradesh", "benefit_amount_monthly": 1667, "benefit_note": "Rs 20,000 a year (with PM Kisan) for farmers, tenant farmers too",
+   "conditions": [{"field": "state", "op": "is", "value": "Andhra Pradesh"}, {"field": "is_farmer", "op": "is", "value": true}],
+   "documents": ["aadhaar", "land_record", "bank_passbook"], "apply_at": "Rythu Seva Kendram / Village Secretariat", "source_url": "https://annadathasukhibhava.ap.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ap_deepam", "name": "Deepam-2 (free gas cylinders, AP)", "name_hi": "दीपम-2 (मुफ़्त गैस सिलेंडर, आंध्र प्रदेश)", "name_te": "దీపం-2 (ఉచిత గ్యాస్ సిలిండర్లు, ఆంధ్ర ప్రదేశ్)",
+   "level": "state", "state": "Andhra Pradesh", "benefit_amount_monthly": 0, "benefit_note": "3 free LPG cylinders a year (money back to the bank account)",
+   "conditions": [{"field": "state", "op": "is", "value": "Andhra Pradesh"}, {"field": "has_lpg_connection", "op": "is", "value": true}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bpl_card", "bank_passbook"], "apply_at": "gas agency / Village Secretariat", "source_url": "https://epds2.ap.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ap_matsyakara_bharosa", "name": "Matsyakarula Sevalo (AP fishermen)", "name_hi": "मत्स्यकारुला सेवलो (आंध्र प्रदेश मछुआरे)", "name_te": "మత్స్యకారుల సేవలో (ఆంధ్ర ప్రదేశ్ మత్స్యకారులు)",
+   "level": "state", "state": "Andhra Pradesh", "benefit_amount_monthly": 0, "benefit_note": "Rs 20,000 during the fishing ban season",
+   "conditions": [{"field": "state", "op": "is", "value": "Andhra Pradesh"}, {"field": "occupation", "op": "is", "value": "fisher"}],
+   "documents": ["aadhaar", "bank_passbook", "residence_proof"], "apply_at": "fisheries office / Village Secretariat", "source_url": "https://fisheries.ap.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ts_gruha_jyothi", "name": "Gruha Jyothi (free power, Telangana)", "name_hi": "गृह ज्योति (मुफ़्त बिजली, तेलंगाना)", "name_te": "గృహ జ్యోతి (ఉచిత కరెంటు, తెలంగాణ)",
+   "level": "state", "state": "Telangana", "benefit_amount_monthly": 0, "benefit_note": "Free electricity up to 200 units a month",
+   "conditions": [{"field": "state", "op": "is", "value": "Telangana"}, {"field": "has_ration_card", "op": "is", "value": true}],
+   "documents": ["aadhaar", "ration_card"], "apply_at": "Praja Palana counter / municipal or mandal office", "source_url": "https://prajapalana.telangana.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ts_indiramma_indlu", "name": "Indiramma Indlu (house, Telangana)", "name_hi": "इंदिरम्मा इंडलु (घर, तेलंगाना)", "name_te": "ఇందిరమ్మ ఇండ్లు (ఇల్లు, తెలంగాణ)",
+   "level": "state", "state": "Telangana", "benefit_amount_monthly": 0, "benefit_note": "Rs 5 lakh to build a house on your own plot",
+   "conditions": [{"field": "state", "op": "is", "value": "Telangana"}, {"field": "has_pucca_house", "op": "is", "value": false}, {"field": "household_bpl", "op": "is", "value": true}],
+   "documents": ["aadhaar", "bpl_card", "residence_proof", "bank_passbook"], "apply_at": "Praja Palana counter / mandal office", "source_url": "https://indirammaindlu.telangana.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ts_rajiv_yuva_vikasam", "name": "Rajiv Yuva Vikasam (self-employment, Telangana)", "name_hi": "राजीव युवा विकासम (स्वरोज़गार, तेलंगाना)", "name_te": "రాజీవ్ యువ వికాసం (స్వయం ఉపాధి, తెలంగాణ)",
+   "level": "state", "state": "Telangana", "benefit_amount_monthly": 0, "benefit_note": "Subsidised loan up to Rs 4 lakh to start your own work",
+   "conditions": [{"field": "state", "op": "is", "value": "Telangana"}, {"field": "occupation", "op": "in", "value": ["unemployed", "self_employed", "artisan", "weaver"]},
+                  {"field": "age", "op": "between", "value": [21, 55]}, {"field": "caste_category", "op": "in", "value": ["SC", "ST", "OBC"]}],
+   "documents": ["aadhaar", "caste_certificate", "income_certificate", "ration_card"], "apply_at": "mandal office / municipal office", "source_url": "https://tgobmms.cgg.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "tn_magalir_urimai", "name": "Kalaignar Magalir Urimai Thogai (TN women)", "name_hi": "कलैञर महलिर उरिमै तोगै (तमिलनाडु महिलाएँ)", "name_te": "కలైంజర్ మగళిర్ ఉరిమై తొగై (తమిళనాడు మహిళలు)",
+   "level": "state", "state": "Tamil Nadu", "benefit_amount_monthly": 1000, "benefit_note": "Rs 1,000 a month to the woman head of the family",
+   "conditions": [{"field": "state", "op": "is", "value": "Tamil Nadu"}, {"field": "gender", "op": "is", "value": "female"}, {"field": "age", "op": "gte", "value": 21}, {"field": "annual_income", "op": "lte", "value": 250000}],
+   "documents": ["aadhaar", "ration_card", "bank_passbook"], "apply_at": "ration shop camp / taluk office", "source_url": "https://kmut.tn.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "tn_pudhumai_penn", "name": "Pudhumai Penn (TN college girls)", "name_hi": "पुदुमै पेण (तमिलनाडु कॉलेज छात्राएँ)", "name_te": "పుదుమై పెణ్ (తమిళనాడు కాలేజీ అమ్మాయిలు)",
+   "level": "state", "state": "Tamil Nadu", "benefit_amount_monthly": 1000, "benefit_note": "Rs 1,000 a month for girls from government schools studying in college",
+   "conditions": [{"field": "state", "op": "is", "value": "Tamil Nadu"}, {"field": "gender", "op": "is", "value": "female"}, {"field": "occupation", "op": "is", "value": "student"}, {"field": "age", "op": "between", "value": [17, 25]}],
+   "documents": ["aadhaar", "school_id_card", "bank_passbook"], "apply_at": "your college", "source_url": "https://penkalvi.tn.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "tn_tamil_pudhalvan", "name": "Tamil Pudhalvan (TN college boys)", "name_hi": "तमिल पुदल्वन (तमिलनाडु कॉलेज छात्र)", "name_te": "తమిళ్ పుదల్వన్ (తమిళనాడు కాలేజీ అబ్బాయిలు)",
+   "level": "state", "state": "Tamil Nadu", "benefit_amount_monthly": 1000, "benefit_note": "Rs 1,000 a month for boys from government schools studying in college",
+   "conditions": [{"field": "state", "op": "is", "value": "Tamil Nadu"}, {"field": "gender", "op": "is", "value": "male"}, {"field": "occupation", "op": "is", "value": "student"}, {"field": "age", "op": "between", "value": [17, 25]}],
+   "documents": ["aadhaar", "school_id_card", "bank_passbook"], "apply_at": "your college", "source_url": "https://www.tnhighereducation.tn.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ka_gruha_lakshmi", "name": "Gruha Lakshmi (Karnataka women)", "name_hi": "गृह लक्ष्मी (कर्नाटक महिलाएँ)", "name_te": "గృహ లక్ష్మి (కర్ణాటక మహిళలు)",
+   "level": "state", "state": "Karnataka", "benefit_amount_monthly": 2000, "benefit_note": "Rs 2,000 a month to the woman head of the family",
+   "conditions": [{"field": "state", "op": "is", "value": "Karnataka"}, {"field": "gender", "op": "is", "value": "female"}, {"field": "age", "op": "gte", "value": 18}, {"field": "has_ration_card", "op": "is", "value": true}],
+   "documents": ["aadhaar", "ration_card", "bank_passbook"], "apply_at": "Grama One / Bangalore One / Karnataka One centre", "source_url": "https://sevasindhugs.karnataka.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ka_gruha_jyothi", "name": "Gruha Jyothi (free power, Karnataka)", "name_hi": "गृह ज्योति (मुफ़्त बिजली, कर्नाटक)", "name_te": "గృహ జ్యోతి (ఉచిత కరెంటు, కర్ణాటక)",
+   "level": "state", "state": "Karnataka", "benefit_amount_monthly": 0, "benefit_note": "Free electricity up to 200 units a month for a home",
+   "conditions": [{"field": "state", "op": "is", "value": "Karnataka"}],
+   "documents": ["aadhaar", "residence_proof"], "apply_at": "Seva Sindhu / Grama One centre", "source_url": "https://sevasindhugs.karnataka.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "ka_yuva_nidhi", "name": "Yuva Nidhi (unemployed graduates, Karnataka)", "name_hi": "युवा निधि (बेरोज़गार स्नातक, कर्नाटक)", "name_te": "యువ నిధి (ఉద్యోగం లేని పట్టభద్రులు, కర్ణాటక)",
+   "level": "state", "state": "Karnataka", "benefit_amount_monthly": 3000, "benefit_note": "Rs 3,000 a month (diploma Rs 1,500) for up to 2 years while looking for work",
+   "conditions": [{"field": "state", "op": "is", "value": "Karnataka"}, {"field": "occupation", "op": "is", "value": "unemployed"}, {"field": "age", "op": "between", "value": [20, 30]}],
+   "documents": ["aadhaar", "school_id_card", "residence_proof", "bank_passbook"], "apply_at": "Seva Sindhu / Grama One centre", "source_url": "https://sevasindhugs.karnataka.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "mh_ladki_bahin", "name": "Mukhyamantri Majhi Ladki Bahin (Maharashtra women)", "name_hi": "मुख्यमंत्री माझी लाडकी बहीण (महाराष्ट्र महिलाएँ)", "name_te": "ముఖ్యమంత్రి మాఝీ లాడ్కీ బహిణ్ (మహారాష్ట్ర మహిళలు)",
+   "level": "state", "state": "Maharashtra", "benefit_amount_monthly": 1500, "benefit_note": "Rs 1,500 a month to women aged 21 to 65",
+   "conditions": [{"field": "state", "op": "is", "value": "Maharashtra"}, {"field": "gender", "op": "is", "value": "female"}, {"field": "age", "op": "between", "value": [21, 65]}, {"field": "annual_income", "op": "lte", "value": 250000}],
+   "documents": ["aadhaar", "ration_card", "residence_proof", "bank_passbook"], "apply_at": "anganwadi / ward office / Setu centre", "source_url": "https://ladakibahin.maharashtra.gov.in", "last_verified": "2026-12-20"},
+
+  {"id": "mh_namo_shetkari", "name": "Namo Shetkari Mahasanman Nidhi (Maharashtra farmers)", "name_hi": "नमो शेतकरी महासन्मान निधि (महाराष्ट्र किसान)", "name_te": "నమో శేత్కరీ మహాసన్మాన్ నిధి (మహారాష్ట్ర రైతులు)",
+   "level": "state", "state": "Maharashtra", "benefit_amount_monthly": 500, "benefit_note": "Rs 6,000 a year on top of PM Kisan",
+   "conditions": [{"field": "state", "op": "is", "value": "Maharashtra"}, {"field": "is_farmer", "op": "is", "value": true}, {"field": "land_acres", "op": "gt", "value": 0}],
+   "documents": ["aadhaar", "land_record", "bank_passbook"], "apply_at": "agriculture office / talathi", "source_url": "https://nsmny.mahait.org", "last_verified": "2026-12-20"},
+
+  {"id": "mh_lek_ladki", "name": "Lek Ladki (Maharashtra girl child)", "name_hi": "लेक लाडकी (महाराष्ट्र बेटी)", "name_te": "లేక్ లాడ్కీ (మహారాష్ట్ర ఆడపిల్ల)",
+   "level": "state", "state": "Maharashtra", "benefit_amount_monthly": 0, "benefit_note": "Rs 1,01,000 in steps from birth to age 18 for a daughter",
+   "conditions": [{"field": "state", "op": "is", "value": "Maharashtra"}, {"field": "has_girl_child", "op": "is", "value": true}, {"field": "has_ration_card", "op": "is", "value": true}, {"field": "annual_income", "op": "lte", "value": 100000}],
+   "documents": ["aadhaar", "birth_certificate", "ration_card", "income_certificate", "bank_passbook"], "apply_at": "anganwadi", "source_url": "https://womenchild.maharashtra.gov.in", "last_verified": "2026-12-20"}
+]

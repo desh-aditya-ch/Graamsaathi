@@ -28,7 +28,7 @@ def _get_all_schemes() -> list:
     return list(schemes_col.find({}, {"_id": 0}))
 
 
-MAX_ANSWERS = 8  # hard cap on questions per family (gender + 7); most finish sooner because only deciding facts are asked
+MAX_ANSWERS = 4  # hard cap on questions per family (gender + 7); most finish sooner because only deciding facts are asked
 ASKABLE = set(claude_service.FACT_FIELDS)
 
 

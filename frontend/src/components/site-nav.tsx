@@ -8,6 +8,7 @@ import { useAdmin } from "@/lib/auth";
 const PUBLIC_LINKS = [
   { href: "/", label: "Home" },
   { href: "/kiosk", label: "Kiosk" },
+  { href: "/call", label: "Call Gramsaathi" },
   { href: "/track", label: "Track complaint" },
 ];
 

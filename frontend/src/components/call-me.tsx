@@ -11,8 +11,8 @@ type CallConfig = { calling: boolean; agent_id: string | null; fixed_number: str
 
 /** "Gramsaathi will call you": the ElevenLabs phone agent rings the visitor, or they talk to it on the web.
  *  Hidden until the backend has the ElevenLabs settings (GET /api/call/config). */
-export function CallMe({ className }: { className?: string }) {
-  const [cfg, setCfg] = useState<CallConfig | null>(null);
+export function CallMe({ className, standalone }: { className?: string; standalone?: boolean }) {
+  const [cfg, setCfg] = useState<CallConfig | null | undefined>(undefined);   // undefined = still loading
   const [phone, setPhone] = useState("");
   const [name, setName] = useState("");
   const [lang, setLang] = useState<string>("te-IN");
@@ -24,7 +24,14 @@ export function CallMe({ className }: { className?: string }) {
     api<CallConfig>("/api/call/config").then(setCfg).catch(() => setCfg(null));
   }, []);
 
-  if (!cfg || (!cfg.calling && !cfg.agent_id)) return null;
+  if (!cfg || (!cfg.calling && !cfg.agent_id)) {
+    // On its own page an empty screen would look broken, so say why instead.
+    return standalone ? (
+      <section className={cn("rounded-3xl border border-border bg-card p-7 text-muted-foreground", className)}>
+        {cfg === undefined ? "Checking if calling is available…" : "Phone calls are not set up on this kiosk yet."}
+      </section>
+    ) : null;
+  }
 
   const fixed = cfg.fixed_number;                       // demo: backend always calls one verified number
   const digits = phone.replace(/\D/g, "").slice(-10);

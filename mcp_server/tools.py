@@ -30,7 +30,8 @@ def doc_label(doc_id: str) -> str:
 
 _BOOL_FACTS = ["household_bpl", "has_ration_card", "has_lpg_connection", "is_farmer", "disability",
                "has_school_children", "is_pregnant_or_nursing", "first_or_second_child", "bank_linked_to_aadhaar",
-               "rural_household", "willing_to_do_manual_work", "is_getting_married", "is_shg_member"]
+               "rural_household", "willing_to_do_manual_work", "is_getting_married", "is_shg_member",
+               "has_pucca_house", "has_girl_child"]
 FACT_PROPS = {
     "state": {"type": "string", "description": "Indian state in English, e.g. Andhra Pradesh, Telangana"},
     "district": {"type": "string"},
@@ -42,6 +43,9 @@ FACT_PROPS = {
     "land_acres": {"type": "number"},
     "disability_pct": {"type": "integer"},
     "children_classes": {"type": "array", "items": {"type": "integer"}},
+    "occupation": {"type": "string", "description": "Caller's own main work", "enum": [
+        "farmer", "farm_labourer", "daily_wage", "construction_worker", "street_vendor", "artisan", "weaver",
+        "fisher", "self_employed", "salaried", "student", "homemaker", "unemployed"]},
     **{k: {"type": "boolean"} for k in _BOOL_FACTS},
 }
 

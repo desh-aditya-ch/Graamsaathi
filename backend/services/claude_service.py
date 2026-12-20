@@ -27,6 +27,7 @@ FACT_FIELDS = [
     "disability", "disability_pct", "has_school_children",
     "children_classes", "is_pregnant_or_nursing", "first_or_second_child",
     "bank_linked_to_aadhaar", "rural_household", "willing_to_do_manual_work",
+    "occupation", "has_pucca_house", "has_girl_child", "is_shg_member", "is_getting_married",
 ]
 
 # Who Gramsaathi is, everywhere she speaks. The TTS voice (services/tts.py) is a young Indian woman to match.
@@ -81,6 +82,13 @@ Fields and their expected types:
 - bank_linked_to_aadhaar: boolean
 - rural_household: boolean
 - willing_to_do_manual_work: boolean
+- occupation: "farmer" | "farm_labourer" | "daily_wage" | "construction_worker" | "street_vendor" | "artisan" | "weaver"
+  | "fisher" | "self_employed" | "salaried" | "student" | "homemaker" | "unemployed" (the person's own main work;
+  artisan = carpenter, potter, blacksmith, tailor, barber, cobbler, mason and similar hand trades)
+- has_pucca_house: boolean (family owns a pucca / concrete house; false for kutcha, hut, rented or no house)
+- has_girl_child: boolean (has a daughter below 10 years)
+- is_shg_member: boolean (member of a women's self-help group / DWCRA)
+- is_getting_married: boolean (a marriage is planned soon for the person or their daughter)
 
 Rules:
 - Include ONLY fields you can confidently extract from what was said.
@@ -117,8 +125,10 @@ NATURAL ORDER (skip anything already known or irrelevant):
      Gramsaathi addresses them and which schemes for women apply.
   2. About the person: age, then where they live, then marital situation (ask gently, only for adults).
   3. The household: ration card, then roughly what the family earns, then gas connection.
-  4. Work: farming and land, or daily wage work.
-  5. Family: children in school and which class; pregnancy only if a young woman.
+  4. Work: what work they do (one question gives occupation; farmer also sets is_farmer), then land if farming.
+     The house: a pucca house of their own or not.
+  5. Family: children in school and which class, a daughter under 10; pregnancy only if a young woman;
+     self-help group only for women.
   6. Health: anyone with a disability, and roughly how much.
   7. Money: whether the bank account is linked to Aadhaar. Community last.
 
@@ -151,6 +161,32 @@ AGE-AWARE QUESTION SKIPPING — apply these rules strictly based on age already 
 CRITICAL: Your ENTIRE response must be valid JSON — nothing before or after the {{...}} block.
 Never write plain text, greetings, or explanations outside the JSON.
 """
+
+
+# Address words (vocative forms): male, female per language. Enforced in code, because the model sometimes flips them.
+ADDRESS = {"te": ("అన్నా", "అక్కా"), "hi": ("भैया", "दीदी"), "ta": ("அண்ணா", "அக்கா"),
+           "kn": ("ಅಣ್ಣಾ", "ಅಕ್ಕಾ"), "kn2": ("ಅಣ್ಣ", "ಅಕ್ಕ"), "mr": ("दादा", "ताई")}
+
+
+def _addr_re(word: str):
+    import re
+    return re.compile(r"(?<!\S)" + re.escape(word) + r"(?=[\s,.!?।]|$)[,!]?\s*", re.IGNORECASE)
+
+
+def fix_address(text, gender=None):
+    """Make anna/akka (and the other languages' words) match gender; with no known gender, remove them."""
+    if not isinstance(text, str) or not text:
+        return text
+    for male, female in ADDRESS.values():
+        for wrong, right in ((female, male), (male, female)):
+            pat = _addr_re(wrong)
+            if gender == "male" and wrong == female:
+                text = pat.sub(lambda m: m.group(0).replace(m.group(0).split()[0].rstrip(",!"), right, 1), text)
+            elif gender == "female" and wrong == male:
+                text = pat.sub(lambda m: m.group(0).replace(m.group(0).split()[0].rstrip(",!"), right, 1), text)
+            elif gender not in ("male", "female"):
+                text = pat.sub("", text)
+    return text.strip()
 
 
 def _parse_json(text: str) -> dict:
@@ -214,6 +250,8 @@ def extract_and_respond(conversation: list, language: str = "en-IN", known_facts
     print(f"[Claude parsed] {data}", flush=True)
 
     if data and "next_question" in data:
+        g = (data.get("facts") or {}).get("gender") or (known_facts or {}).get("gender")
+        data["next_question"] = fix_address(data["next_question"], g)
         return data
 
     # Fallback only when JSON is completely unparseable
@@ -261,7 +299,7 @@ Keep it under 4 sentences. Tell the visitor to take the printed slip to the offi
         max_tokens=200,
         messages=[{"role": "user", "content": prompt}],
     )
-    return resp.content[0].text.strip()
+    return fix_address(resp.content[0].text.strip())
 
 
 def spoken_plan(steps: list, language: str = "en-IN") -> str:
@@ -277,4 +315,4 @@ At most 4 short sentences. No lists, no numbers in digits, no English words unle
 End by saying the same steps are printed on the slip."""
     resp = _client.messages.create(model="claude-sonnet-4-6", max_tokens=300,
                                    messages=[{"role": "user", "content": prompt}])
-    return resp.content[0].text.strip()
+    return fix_address(resp.content[0].text.strip())
